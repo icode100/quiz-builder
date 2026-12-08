@@ -4,6 +4,20 @@
   const list = byId("home-papers");
   if (!list) return;
   const cards = Array.from(list.children), filter = byId("unsolved-only"), reset = byId("reset-attempts");
+  const cardChecks = new WeakMap();
+  function setReviewLink(card, attempted) {
+    const review = card.querySelector(".paper-review");
+    if (!review) return;
+    if (attempted) {
+      review.setAttribute("href", `${card.querySelector(".paper-open").getAttribute("href")}?view=review`);
+      review.removeAttribute("aria-disabled");
+      review.removeAttribute("title");
+    } else {
+      review.removeAttribute("href");
+      review.setAttribute("aria-disabled", "true");
+      review.setAttribute("title", "This paper has not been attempted before.");
+    }
+  }
   function updateFilter() {
     let visible = 0;
     cards.forEach(card => { card.hidden = filter.checked && card.dataset.attempted === "true"; visible += Number(!card.hidden); });
@@ -29,7 +43,9 @@
         if (!response.ok) throw new Error("Could not reset all saved attempts. Refresh this page to see the current status and try again.");
       }
       cards.forEach(card => {
+        cardChecks.set(card, (cardChecks.get(card) || 0) + 1);
         card.dataset.attempted = "false";
+        setReviewLink(card, false);
         const badge = card.querySelector(".paper-status");
         badge.textContent = "Not attempted";
         badge.classList.remove("attempted");
@@ -43,7 +59,6 @@
   });
   if (window.QuizCloudSync) {
     const number = value => Number(value.toFixed(4)).toLocaleString("en-US", { maximumFractionDigits: 4 });
-    const cardChecks = new WeakMap();
     async function refreshCard(card, fetchUnknown = true) {
       const check = (cardChecks.get(card) || 0) + 1;
       cardChecks.set(card, check);
@@ -59,6 +74,7 @@
       if (cardChecks.get(card) !== check) return;
       const attempted = Boolean(saved?.answers && typeof saved.answers === "object" && !Array.isArray(saved.answers) && Object.values(saved.answers).some(value => value !== null));
       card.dataset.attempted = String(attempted);
+      setReviewLink(card, attempted);
       const badge = card.querySelector(".paper-status");
       badge.textContent = attempted ? "Attempted before" : "Not attempted";
       badge.classList.toggle("attempted", attempted); badge.classList.toggle("unattempted", !attempted);

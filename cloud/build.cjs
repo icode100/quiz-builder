@@ -99,7 +99,14 @@ function injectCloud(html, {page, quizId, folder} = {}) {
 }
 
 function renderHome(quizzes) {
-  const cards = quizzes.map(quiz => `<li data-quiz-id="${escape(quiz.data.id)}" data-quiz-folder="${escape(quiz.folder)}" data-attempted="false"><a class="question-card paper-card" href="/${encodeURIComponent(quiz.folder)}/"><div class="paper-details"><span class="eyebrow">Question paper</span><h2>${escape(quiz.title)}</h2><span class="paper-status unattempted">Not attempted</span></div><span class="paper-score" hidden><span class="paper-score-value"></span><progress class="paper-score-bar" max="100" value="0"></progress><span class="paper-score-marks"></span></span><span class="paper-open">Open quiz <span aria-hidden="true">&rarr;</span></span></a></li>`).join('\n');
+  const cards = quizzes.map(quiz => `<li class="question-card paper-card" data-quiz-id="${escape(quiz.data.id)}" data-quiz-folder="${escape(quiz.folder)}" data-attempted="false">
+  <div class="paper-details"><span class="eyebrow">Question paper</span><h2>${escape(quiz.title)}</h2><span class="paper-status unattempted">Not attempted</span></div>
+  <span class="paper-score" hidden><span class="paper-score-value"></span><progress class="paper-score-bar" max="100" value="0"></progress><span class="paper-score-marks"></span></span>
+  <div class="paper-actions">
+    <a class="paper-open" href="/${encodeURIComponent(quiz.folder)}/">Open quiz <span aria-hidden="true">&rarr;</span></a>
+    <a class="paper-open paper-review" role="link" aria-disabled="true" title="This paper has not been attempted before.">Review last attempt</a>
+  </div>
+</li>`).join('\n');
   return injectCloud(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GATE CSE quizzes</title><script src="/_template/theme.js"></script><link rel="stylesheet" href="/_template/styles.css"></head>
 <body><main class="container home-page"><header class="page-header"><div class="header-top"><p class="eyebrow">Your practice library</p><button id="theme-toggle" class="toggle-switch theme-toggle" role="switch" aria-checked="false" aria-label="Theme" type="button"><span class="switch-label">Theme</span><span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span></button></div><h1>GATE CSE quizzes</h1><p class="subtitle">Choose a paper and practise at your own pace.</p></header>

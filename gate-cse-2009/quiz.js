@@ -515,7 +515,7 @@
     updatedAt = state.updatedAt;
   }
   async function reviewLastAttempt() {
-    if (serverBusy || !hasSavedAttempt) return;
+    if (serverBusy) return;
     serverBusy = true;
     setControls();
     try {
@@ -1077,7 +1077,9 @@
     });
     byId("previous-question").addEventListener("click", () => moveQuestion(-1));
     byId("next-question").addEventListener("click", () => moveQuestion(1));
-    byId("review-attempt").addEventListener("click", reviewLastAttempt);
+    byId("review-attempt").addEventListener("click", () => {
+      if (hasSavedAttempt) return reviewLastAttempt();
+    });
     byId("clear-answers").addEventListener("click", () => clearAttempt());
     byId("retry-quiz").addEventListener("click", restartAttempt);
     byId("download-report").addEventListener("click", downloadReport);
@@ -1103,8 +1105,15 @@
       } catch { status("Cloud progress could not be loaded. Your current responses are kept.", true); }
     });
     showAttempt();
-    checkLastAttempt();
-    if (new URL(window.location.href).protocol === "file:") status("Start the quiz server and open http://127.0.0.1:8765 for persistent drafts and automatic result saving.", true);
+    const pageUrl = new URL(window.location.href);
+    if (window.QuizCloudSync && pageUrl.searchParams.get("view") === "review") {
+      pageUrl.searchParams.delete("view");
+      window.history?.replaceState(window.history.state, "", pageUrl.href);
+      reviewLastAttempt();
+    } else {
+      checkLastAttempt();
+    }
+    if (pageUrl.protocol === "file:") status("Start the quiz server and open http://127.0.0.1:8765 for persistent drafts and automatic result saving.", true);
   } catch (error) {
     byId("quiz-form").hidden = true;
     byId("report").hidden = true;

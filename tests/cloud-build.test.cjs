@@ -38,6 +38,8 @@ const {build, readCatalog, publicFirebaseConfig, assetPaths} = require('../cloud
     assert.ok(home.indexOf('GATE 2025 Set 2') < home.indexOf('GATE 2025 Set 10'));
     assert.match(home, /data-cloud-page="home"/);
     assert.match(home, /data-quiz-id="paper-2024"/);
+    assert.match(home, /<a class="paper-open" href="\/paper-2024\/">Open quiz/);
+    assert.equal((home.match(/<a class="paper-open paper-review" role="link" aria-disabled="true" title="[^"]+">Review last attempt<\/a>/g) || []).length, 3);
     assert.doesNotMatch(home, /user attempt|private original/);
     const html = await fs.readFile(path.join(root, '.cloud-dist/paper-2024/index.html'), 'utf8');
     assert.doesNotMatch(html, /<script src="quiz\.js"/);

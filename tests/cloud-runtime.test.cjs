@@ -123,6 +123,32 @@ function drawingFixture(name) {
   assert.equal(store.records.get(draftKey(h)), JSON.stringify(draft));
   assertLegacy(h);
 
+  // A home review link fetches once and Back returns to the hydrated draft.
+  const reviewUrl = 'https://example.test/gate-cse-2021-set-1/?view=review';
+  const directStore = accountStore([[draftKey(h), JSON.stringify(draft)]], {getAttempt: () => cachedRecord});
+  const directEvents = windowEvents(directStore.facade);
+  const historyUrls = [];
+  directEvents.window.history = {replaceState(_state, _title, url) { historyUrls.push(url); }};
+  const direct = createHarness('gate-cse-2021-set-1', {url:reviewUrl, window:directEvents.window});
+  await tick();
+  assert.deepEqual(historyUrls, ['https://example.test/gate-cse-2021-set-1/']);
+  assert.deepEqual(directStore.calls.filter(([name]) => name === 'getAttempt'), [['getAttempt', h.data.id]]);
+  assert.equal(direct.ids.report.hidden, false);
+  assert.equal(direct.ids['retry-quiz'].textContent, 'Back to quiz');
+  await direct.ids['retry-quiz'].click();
+  assert.equal(direct.ids.report.hidden, true);
+  assert.equal(direct.document.getElementById(`answer-${natIndex}`).value, '-');
+  assert.equal(directStore.records.get(draftKey(h)), JSON.stringify(draft));
+  assert.deepEqual(writes(directStore).filter(([, key]) => !key.endsWith(':probe')), []);
+
+  const removedStore = accountStore([], {getAttempt: () => null});
+  const removed = createHarness('gate-cse-2021-set-1', {url:reviewUrl, window:windowEvents(removedStore.facade).window});
+  await tick();
+  assert.equal(removed.ids.report.hidden, true);
+  assert.equal(removed.ids['quiz-form'].hidden, false);
+  assert.equal(removed.ids['review-attempt'].disabled, true);
+  assert.match(removed.ids['status-message'].textContent, /No submitted attempt/);
+
   // A remote snapshot updates controls and position without echoing writes back to the cloud.
   const remote = {...draft, answers:{[nat.id]:'12.5'}, reviewFlags:[], outOfSyllabus:[], currentQuestionId:nat.id, updatedAt:'2026-11-15T02:00:00.000Z'};
   const input = h.document.getElementById(`answer-${natIndex}`); input.focus(); input.setSelectionRange(1, 1);

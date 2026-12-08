@@ -15,11 +15,13 @@ class Element {
       toggle: (name, on) => { this.classList.remove(name); if (on) this.className = [this.className, name].filter(Boolean).join(' '); }
     };
   }
-  querySelector(selector) { return ({'.paper-status':this.badge,'.paper-score':this.score,'.paper-score-value':this.scoreValue,'.paper-score-bar':this.scoreBar,'.paper-score-marks':this.scoreMarks})[selector] || null; }
+  querySelector(selector) { return ({'.paper-open':this.open,'.paper-review':this.review,'.paper-status':this.badge,'.paper-score':this.score,'.paper-score-value':this.scoreValue,'.paper-score-bar':this.scoreBar,'.paper-score-marks':this.scoreMarks})[selector] || null; }
   querySelectorAll(selector) { return selector === 'li' ? this.children : []; }
   addEventListener(name, callback) { (this.events[name] ||= []).push(callback); }
   async fire(name) { for (const callback of this.events[name] || []) await callback({ target: this, preventDefault() {} }); }
   setAttribute(name, value) { this[name] = String(value); }
+  getAttribute(name) { return this[name] ?? null; }
+  removeAttribute(name) { delete this[name]; }
 }
 
 function harness(states = ['true', 'false', 'false'], options = {}) {
@@ -30,6 +32,10 @@ function harness(states = ['true', 'false', 'false'], options = {}) {
     card.badge.className = state === 'true' ? 'paper-status attempted' : 'paper-status unattempted';
     card.score = new Element(); card.score.hidden = state !== 'true'; card.score.textContent = 'Last score: 42% 42 / 100 marks';
     card.scoreValue = new Element(); card.scoreBar = new Element(); card.scoreMarks = new Element();
+    if (options.cloud) {
+      card.open = new Element(); card.open.setAttribute('href', `/paper-${index + 1}/`);
+      card.review = new Element(); card.review.setAttribute('aria-disabled', 'true');
+    }
     return card;
   });
   ids['home-papers'].children = cards;
@@ -154,6 +160,12 @@ async function run() {
   const cached = harness(['false','true','false','false'],{cloud});
   assert.equal(cached.cards[0].dataset.attempted,'true');
   assert.equal(cached.cards[0].scoreValue.textContent,'Last score: 65.5%');
+  assert.equal(cached.cards[0].review.getAttribute('href'), '/paper-1/?view=review');
+  assert.equal(cached.cards[0].review.getAttribute('aria-disabled'), null);
+  for (const card of cached.cards.slice(1)) {
+    assert.equal(card.review.getAttribute('href'), null);
+    assert.equal(card.review.getAttribute('aria-disabled'), 'true');
+  }
   assert.equal(cached.cards[0].scoreBar.value,65.5);
   assert.equal(cached.cards[0].scoreMarks.textContent,'65.5 / 100 marks');
   assert.equal(cached.cards[1].dataset.attempted,'false','Confirmed absence overrides a stale badge immediately');
@@ -165,9 +177,16 @@ async function run() {
   assert.deepEqual(gets,['paper-4'],'A confirmed remote event reuses its cache without a duplicate GET');
   held.get('paper-4')(attempt(12)); await tick();
   assert.equal(cached.cards[3].scoreValue.textContent,'Last score: 82%','A late older GET cannot replace the newer confirmed event');
+  assert.equal(cached.cards[3].review.getAttribute('href'), '/paper-4/?view=review');
   confirmed.set('paper-1',null);
   cached.fireWindow('quiz-cloud-record',{detail:{key:'practice-quiz:paper-1:attempt'}});
   assert.equal(cached.cards[0].dataset.attempted,'false'); assert.equal(cached.cards[0].score.hidden,true);
+  assert.equal(cached.cards[0].review.getAttribute('href'), null);
+  assert.equal(cached.cards[0].review.getAttribute('aria-disabled'), 'true');
+  cloud.resetAttempts = async () => confirmed.clear();
+  await cached.ids['reset-attempts'].fire('click');
+  assert.equal(cached.cards[3].review.getAttribute('href'), null);
+  assert.equal(cached.cards[3].review.getAttribute('aria-disabled'), 'true');
   assert.equal(cached.storageCalls(),0);
 
   let fallbackGets = 0;
