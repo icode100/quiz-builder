@@ -2,6 +2,10 @@
 
 Read this file and inspect `_template` before building or repairing a quiz. It is the authoritative workspace context for a new chat. Keep instructions here in `AGENTS.md`, without creating a competing `agent.md`.
 
+## Hosted app
+
+Vercel deploys the Firebase-backed app from `codex/firebase-cloud`. Use that branch and its AGENTS.md for hosted changes. The hosted home cards show **Review last attempt** beside **Open quiz**, enabled when the signed-in account has a confirmed submission with at least one answer. The action opens the saved report directly and preserves the current draft. The requirements below describe the local loopback app.
+
 ## Current requirements
 
 - Build a complete local practice quiz from each supplied GATE CSE paper and answer key, with its own folder.
