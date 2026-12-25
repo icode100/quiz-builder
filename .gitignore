@@ -1,5 +1,6 @@
 # Local practice state and server write intermediates
 **/attempt.json
+**/practice-attempt.json
 **/.attempt-*.tmp
 
 # Temporary renders and installed dependencies

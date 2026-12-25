@@ -15,8 +15,8 @@ class Element {
       toggle: (name, on) => { this.classList.remove(name); if (on) this.className = [this.className, name].filter(Boolean).join(' '); }
     };
   }
-  querySelector(selector) { return ({'.paper-open':this.open,'.paper-review':this.review,'.paper-status':this.badge,'.paper-score':this.score,'.paper-score-value':this.scoreValue,'.paper-score-bar':this.scoreBar,'.paper-score-marks':this.scoreMarks})[selector] || null; }
-  querySelectorAll(selector) { return selector === 'li' ? this.children : []; }
+  querySelector(selector) { return ({'.practice-score':this.practiceScore,'.paper-open':this.open,'.paper-review':this.review,'.paper-status':this.badge,'.paper-score':this.score,'.paper-score-value':this.scoreValue,'.paper-score-bar':this.scoreBar,'.paper-score-marks':this.scoreMarks})[selector] || null; }
+  querySelectorAll(selector) { return selector === 'li' ? this.children : selector === '.paper-score' ? [this.score, this.practiceScore] : []; }
   addEventListener(name, callback) { (this.events[name] ||= []).push(callback); }
   async fire(name) { for (const callback of this.events[name] || []) await callback({ target: this, preventDefault() {} }); }
   setAttribute(name, value) { this[name] = String(value); }
@@ -31,7 +31,10 @@ function harness(states = ['true', 'false', 'false'], options = {}) {
     card.badge = new Element(); card.badge.textContent = state === 'true' ? 'Attempted before' : 'Not attempted';
     card.badge.className = state === 'true' ? 'paper-status attempted' : 'paper-status unattempted';
     card.score = new Element(); card.score.hidden = state !== 'true'; card.score.textContent = 'Last score: 42% 42 / 100 marks';
-    card.scoreValue = new Element(); card.scoreBar = new Element(); card.scoreMarks = new Element();
+    card.practiceScore = new Element(); card.practiceScore.hidden = true;
+    for (const score of [card.score,card.practiceScore]) {
+      score.scoreValue = new Element(); score.scoreBar = new Element(); score.scoreMarks = new Element();
+    }
     if (options.cloud) {
       card.open = new Element(); card.open.setAttribute('href', `/paper-${index + 1}/`);
       card.review = new Element(); card.review.setAttribute('aria-disabled', 'true');
@@ -159,24 +162,29 @@ async function run() {
   };
   const cached = harness(['false','true','false','false'],{cloud});
   assert.equal(cached.cards[0].dataset.attempted,'true');
-  assert.equal(cached.cards[0].scoreValue.textContent,'Last score: 65.5%');
+  assert.equal(cached.cards[0].score.scoreValue.textContent,'Last score: 65.5%');
   assert.equal(cached.cards[0].review.getAttribute('href'), '/paper-1/?view=review');
   assert.equal(cached.cards[0].review.getAttribute('aria-disabled'), null);
   for (const card of cached.cards.slice(1)) {
     assert.equal(card.review.getAttribute('href'), null);
     assert.equal(card.review.getAttribute('aria-disabled'), 'true');
   }
-  assert.equal(cached.cards[0].scoreBar.value,65.5);
-  assert.equal(cached.cards[0].scoreMarks.textContent,'65.5 / 100 marks');
+  assert.equal(cached.cards[0].score.scoreBar.value,65.5);
+  assert.equal(cached.cards[0].score.scoreMarks.textContent,'65.5 / 100 marks');
   assert.equal(cached.cards[1].dataset.attempted,'false','Confirmed absence overrides a stale badge immediately');
   assert.deepEqual(gets,['paper-4'],'Unknown absent cards do not launch requests; pending records use the verified API');
   assert.equal(cached.cards[3].score.hidden,true,'Pending cache is never rendered as a confirmed score');
+  confirmed.set('paper-2:practice',attempt(70));
+  cached.fireWindow('quiz-cloud-record',{detail:{key:'practice-quiz:paper-2:practice:attempt'}});
+  assert.equal(cached.cards[1].practiceScore.scoreValue.textContent,'Practice: 70%');
+  assert.equal(cached.cards[1].dataset.attempted,'false');
+  assert.equal(cached.cards[1].review.getAttribute('href'),null);
   confirmed.set('paper-4',attempt(82));
   cached.fireWindow('quiz-cloud-record',{detail:{key:'practice-quiz:paper-4:attempt'}});
-  assert.equal(cached.cards[3].scoreValue.textContent,'Last score: 82%');
+  assert.equal(cached.cards[3].score.scoreValue.textContent,'Last score: 82%');
   assert.deepEqual(gets,['paper-4'],'A confirmed remote event reuses its cache without a duplicate GET');
   held.get('paper-4')(attempt(12)); await tick();
-  assert.equal(cached.cards[3].scoreValue.textContent,'Last score: 82%','A late older GET cannot replace the newer confirmed event');
+  assert.equal(cached.cards[3].score.scoreValue.textContent,'Last score: 82%','A late older GET cannot replace the newer confirmed event');
   assert.equal(cached.cards[3].review.getAttribute('href'), '/paper-4/?view=review');
   confirmed.set('paper-1',null);
   cached.fireWindow('quiz-cloud-record',{detail:{key:'practice-quiz:paper-1:attempt'}});
@@ -192,7 +200,7 @@ async function run() {
   let fallbackGets = 0;
   const fallback = harness(['false'],{cloud:{entries:() => [['practice-quiz:paper-1:attempt','legacy-facade']],async getAttempt() { fallbackGets++; return attempt(41); }}});
   await tick();
-  assert.equal(fallbackGets,1); assert.equal(fallback.cards[0].scoreValue.textContent,'Last score: 41%','Older facades retain their verified-network fallback');
+  assert.equal(fallbackGets,1); assert.equal(fallback.cards[0].score.scoreValue.textContent,'Last score: 41%','Older facades retain their verified-network fallback');
   console.log('Quiz home tests passed: filtering/counts, reset confirmation/loading/success/failure, cached cloud scores and late-response protection, score visibility, empty library, and browser draft isolation.');
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });

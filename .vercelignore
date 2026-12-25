@@ -5,6 +5,7 @@ tmp/
 .cloud-dist/
 tests/
 **/attempt.json
+**/practice-attempt.json
 **/.attempt-*.tmp
 **/*.pdf
 **/*.PDF

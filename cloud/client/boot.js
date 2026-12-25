@@ -76,7 +76,7 @@ function migrationPanel() {
         if (file.size > 20 * 1024 * 1024) throw new Error('This backup is too large. Import smaller paper backups separately.');
         const value = JSON.parse(await file.text());
         if (value?.format === 'practice-quiz-browser-transfer' && value.version === 1 && Array.isArray(value.entries)) incoming.push(...value.entries);
-        else if (value?.version === 1 && typeof value.quizId === 'string' && value.answers && value.submittedAt) incoming.push([`practice-quiz:${value.quizId}:attempt`, JSON.stringify(value)]);
+        else if (value?.version === 1 && typeof value.quizId === 'string' && value.answers && value.submittedAt) incoming.push([`practice-quiz:${value.quizId}${file.name === 'practice-attempt.json' ? ':practice' : ''}:attempt`, JSON.stringify(value)]);
         else throw new Error('Select a quiz browser backup or an existing attempt.json report.');
       }
       await perform(incoming);
@@ -91,11 +91,15 @@ async function connect(user) {
   emit('quiz-cloud-status', { state: 'loading', message: 'Connecting to your account…' });
   const request = (path, options) => jsonRequest(path, options, user.uid);
   try {
+    const { cloudPage: page, quizId } = document.body.dataset;
+    const practice = page === 'quiz' && new URL(location.href).searchParams.get('mode') === 'practice';
+    const scope = { page, quizId: practice ? quizId + ':practice' : quizId };
+    const quizIds = Array.from(document.querySelectorAll('#home-papers > [data-quiz-id]'), card => card.dataset.quizId)
+      .flatMap(id => [id, id + ':practice']);
     sync = await openAccountStorage({ uid: user.uid, request, cache: accountCache, createSync: createCloudSync,
       getToken: force => auth.getToken(force),
-      startupKeys: startupKeysForPage({ page: document.body.dataset.cloudPage, quizId: document.body.dataset.quizId,
-        quizIds: Array.from(document.querySelectorAll('#home-papers > [data-quiz-id]'), card => card.dataset.quizId) }),
-      shouldHydrate: key => shouldHydrateOnPage(key, { page: document.body.dataset.cloudPage, quizId: document.body.dataset.quizId }),
+      startupKeys: startupKeysForPage({ ...scope, quizIds }),
+      shouldHydrate: key => shouldHydrateOnPage(key, scope),
       notify: status => { emit('quiz-cloud-status', status); if (status.state === 'conflict') conflictPanel(); },
       remote: record => emit('quiz-cloud-record', record) });
     if (auth.getUser()?.uid !== user.uid) { sync.close(); return; }

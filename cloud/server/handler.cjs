@@ -98,7 +98,7 @@ function createApiHandler(options = {}) {
       if (route === 'reset-attempts') {
         const input = await body(req);
         if (input.confirm !== true) throw new ApiError(400, 'Confirm resetting your saved attempts.');
-        const keys = [...catalog.keys()].map(id => `practice-quiz:${id}:attempt`);
+        const keys = [...catalog.keys()].flatMap(id => [`practice-quiz:${id}:attempt`, `practice-quiz:${id}:practice:attempt`]);
         return reply(res, 200, await store.resetAttempts(user.uid, keys));
       }
       if (method === 'GET') {

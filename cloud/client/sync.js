@@ -355,7 +355,7 @@ export function createCloudSync({ uid, request, cache, notify = () => {}, remote
       if (!values.has(key)) return null;
       try {
         const attempt = JSON.parse(values.get(key));
-        return attempt?.version === 1 && attempt.quizId === quizId && typeof attempt.quizSignature === 'string' && attempt.answers && typeof attempt.answers === 'object' && !Array.isArray(attempt.answers) ? attempt : undefined;
+        return attempt?.version === 1 && attempt.quizId === quizId.replace(/:practice$/, '') && typeof attempt.quizSignature === 'string' && attempt.answers && typeof attempt.answers === 'object' && !Array.isArray(attempt.answers) ? attempt : undefined;
       } catch { return undefined; }
     },
     async getAttempt(quizId) {

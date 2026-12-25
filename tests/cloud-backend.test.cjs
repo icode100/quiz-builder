@@ -52,6 +52,11 @@ function attempt(quiz, mode = 'blank', exclusions = []) {
     assert.equal(classifyKey(key, catalog).quizId, id);
     const perfect = canonicalAttempt(attempt(quiz, 'perfect'), { ...quiz, quizId: id });
     assert.equal(perfect.summary.percentage, 100, `${id} perfect percentage is recomputed`);
+    const checkedQuestions = quiz.data.questions.map(q => q.id);
+    const practice = JSON.stringify({ ...draft, answers: perfect.answers, checkedQuestions });
+    assert.equal(validateValue(key + ':practice', practice, catalog).value, practice);
+    assert.throws(() => validateValue(key, practice, catalog), ApiError);
+    assert.throws(() => validateValue(key + ':practice', JSON.stringify({ ...draft, checkedQuestions }), catalog), ApiError);
     assert.equal(perfect.summary.score, perfect.summary.maximum);
     assert.equal(perfect.quizTitle, quiz.data.title);
     assert.equal(perfect.results.length, quiz.data.questions.length);

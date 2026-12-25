@@ -35,15 +35,17 @@ function classifyKey(key, catalog) {
   if (typeof key !== 'string' || key.length > 600) bad('Invalid storage key.');
   if (key === 'practice-quiz:theme') return { kind: 'theme' };
   for (const [quizId, quiz] of catalog) {
-    const prefix = `practice-quiz:${quizId}`;
-    if (key === prefix) return { kind: 'draft', quizId, ...quiz };
+    const paper = `practice-quiz:${quizId}`;
+    const practice = key === paper + ':practice' || key.startsWith(paper + ':practice:');
+    const prefix = practice ? paper + ':practice' : paper;
+    if (key === prefix) return { kind: 'draft', quizId, practice, ...quiz };
     if (key === `${prefix}:attempt`) return { kind: 'attempt', quizId, ...quiz };
     for (const kind of ['rough', 'annotation']) if (key.startsWith(`${prefix}:${kind}:`)) {
       const encoded = key.slice(prefix.length + kind.length + 2);
       let questionId;
       try { questionId = decodeURIComponent(encoded); } catch { bad('Invalid note question ID.'); }
       if (encodeURIComponent(questionId) !== encoded || !quiz.data.questions.some(question => question.id === questionId)) bad('Unknown note question.');
-      return { kind, quizId, questionId, ...quiz };
+      return { kind, ...quiz, quizId: practice ? quizId + ':practice' : quizId, questionId };
     }
   }
   bad('Unknown quiz storage key.');
@@ -100,8 +102,14 @@ function validateValue(key, value, catalog) {
   const ids = new Set(record.data.questions.map(q => q.id));
   if (record.kind === 'draft') {
     const allowed = new Set(['signature', 'answers', 'reviewFlags', 'outOfSyllabus', 'currentQuestionId', 'timer', 'updatedAt']);
+    if (record.practice) allowed.add('checkedQuestions');
     if (Object.keys(saved).some(field => !allowed.has(field)) || saved.signature !== record.signature) bad('The draft belongs to a different paper or answer key.');
-    responses(saved.answers, record.data, false); flags(saved.reviewFlags, ids); flags(saved.outOfSyllabus, ids);
+    const answers = responses(saved.answers, record.data, false);
+    flags(saved.reviewFlags, ids); flags(saved.outOfSyllabus, ids);
+    for (const id of flags(saved.checkedQuestions, ids)) {
+      const question = record.data.questions.find(q => q.id === id);
+      if (answers[id] === undefined ? !question.marksToAll : typeOf(question) === 'nat' && number(answers[id]) === null) bad('Invalid checked answer.');
+    }
     if (saved.currentQuestionId !== undefined && !ids.has(saved.currentQuestionId)) bad('Invalid last question.');
     if (saved.updatedAt !== undefined && !stamp(saved.updatedAt)) bad('Invalid draft timestamp.');
     if (saved.timer !== undefined) {

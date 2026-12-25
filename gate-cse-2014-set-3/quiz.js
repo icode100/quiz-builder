@@ -4,6 +4,13 @@
 
   const byId = (id) => document.getElementById(id);
   const data = window.QUIZ_DATA;
+  const practiceMode = window.location && new URL(window.location.href).searchParams.get("mode") === "practice";
+  const sessionId = practiceMode ? `${data?.id}:practice` : data?.id;
+  const sessionTitle = practiceMode ? `${data?.title} — Timed practice` : data?.title;
+  const attemptFile = practiceMode ? "practice-attempt.json" : "attempt.json";
+  const cacheMessage = practiceMode ? "Your answers and checks are saved in this browser until you finish practice." : "Progress is cached in this browser until Submit.";
+  const checkedQuestions = new Set();
+  const outcomeLabels = { correct: "Correct", incorrect: "Incorrect", unanswered: "Unanswered", awarded: "Marks to all", blocked: "Not evaluated", excluded: "Out of syllabus" };
   const answers = Object.create(null);
   const reviewFlags = new Set();
   const reportReviewFlags = new Set();
@@ -22,7 +29,7 @@
   function setupRoughWork() {
     const toggle = byId("rough-work-toggle"), panel = byId("rough-work-panel");
     const shell = document.querySelector(".quiz-shell");
-    roughNotebook = window.RoughWorkNotebook?.create({ quizId: data.id, questions: data.questions }) || null;
+    roughNotebook = window.RoughWorkNotebook?.create({ quizId: sessionId, questions: data.questions }) || null;
     function setOpen(open) {
       panel.hidden = !open;
       shell.classList.toggle("rough-work-open", open);
@@ -209,7 +216,8 @@
     byId("timer-duration").value = String(timerMinutes);
     byId("timer-start").disabled = timerEndsAt !== null || remaining === 0;
     byId("timer-pause").disabled = timerEndsAt === null;
-    const message = remaining === 0 ? "Time is up. Submit when ready." : timerEndsAt !== null ? "Running" : remaining === timerMinutes * 60000 ? "Ready" : "Paused";
+    const expired = practiceMode ? "Time is up. Finish practice when ready." : "Time is up. Submit when ready.";
+    const message = remaining === 0 ? expired : timerEndsAt !== null ? "Running" : remaining === timerMinutes * 60000 ? "Ready" : "Paused";
     if (byId("timer-status").textContent !== message) byId("timer-status").textContent = message;
     byId("quiz-timer").classList.toggle("timer-expired", remaining === 0);
   }
@@ -331,24 +339,29 @@
     }
     return restored;
   }
-  function validateReviewFlags(flags = []) {
-    if (!Array.isArray(flags) || new Set(flags).size !== flags.length || flags.some(id => typeof id !== "string" || !data.questions.some(question => question.id === id))) throw new Error("Invalid review flags.");
-    return flags;
-  }
-  function validateExclusions(flags = []) {
-    if (!Array.isArray(flags) || new Set(flags).size !== flags.length || flags.some(id => typeof id !== "string" || !data.questions.some(question => question.id === id))) throw new Error("Invalid out-of-syllabus flags.");
+  function validateQuestionIds(flags = [], label) {
+    if (!Array.isArray(flags) || new Set(flags).size !== flags.length || flags.some(id => typeof id !== "string" || !data.questions.some(question => question.id === id))) throw new Error(`Invalid ${label}.`);
     return flags;
   }
   function restoreDraft(saved) {
     if (!saved || saved.signature !== signature || saved.submittedAt) throw new Error("This cached draft is invalid or already submitted.");
     const restored = validateAnswers(saved.answers);
-    const flags = validateReviewFlags(saved.reviewFlags);
-    const excluded = validateExclusions(saved.outOfSyllabus);
+    const flags = validateQuestionIds(saved.reviewFlags, "review flags");
+    const excluded = validateQuestionIds(saved.outOfSyllabus, "out-of-syllabus flags");
+    const checked = practiceMode ? validateQuestionIds(saved.checkedQuestions, "checked questions") : [];
+    for (const id of checked) {
+      const question = data.questions.find(item => item.id === id);
+      const answer = restored[id];
+      if (answer === undefined && !question.marksToAll) throw new Error("Missing checked answer.");
+      if (answer !== undefined && questionType(question) === "nat" && numericValue(answer) === null) throw new Error("Invalid checked number.");
+    }
     const index = saved.currentQuestionId === undefined ? 0 : data.questions.findIndex(question => question.id === saved.currentQuestionId);
     if (index < 0) throw new Error("Invalid last viewed question.");
     if (saved.updatedAt && (typeof saved.updatedAt !== "string" || !Number.isFinite(Date.parse(saved.updatedAt)))) throw new Error("Invalid draft timestamp.");
     Object.keys(answers).forEach((id) => delete answers[id]);
     Object.assign(answers, restored);
+    checkedQuestions.clear();
+    checked.forEach(id => checkedQuestions.add(id));
     reviewFlags.clear();
     flags.forEach(id => reviewFlags.add(id));
     outOfSyllabus.clear();
@@ -360,8 +373,10 @@
   function save() {
     updatedAt = new Date(Math.max(Date.now(), (Date.parse(updatedAt) || 0) + 1)).toISOString();
     try {
-      stateStorage().setItem(storageKey, JSON.stringify({ signature, answers, reviewFlags: [...reviewFlags], outOfSyllabus: [...outOfSyllabus], currentQuestionId: data.questions[currentQuestionIndex]?.id, timer: timerSnapshot(), updatedAt }));
-      if (!storageAvailable) status(window.QuizCloudSync ? "Account progress is ready. Changes sync automatically." : "Progress is cached in this browser until Submit.");
+      const draft = { signature, answers, reviewFlags: [...reviewFlags], outOfSyllabus: [...outOfSyllabus], currentQuestionId: data.questions[currentQuestionIndex]?.id, timer: timerSnapshot(), updatedAt };
+      if (practiceMode) draft.checkedQuestions = [...checkedQuestions];
+      stateStorage().setItem(storageKey, JSON.stringify(draft));
+      if (!storageAvailable) status(window.QuizCloudSync ? "Account progress is ready. Changes sync automatically." : cacheMessage);
       storageAvailable = true;
       return true;
     } catch {
@@ -373,7 +388,7 @@
   function clearDraft() {
     try {
       stateStorage().removeItem(storageKey);
-      status(window.QuizCloudSync ? "Submitted and saved to your account." : "Submitted and saved to attempt.json. The browser draft cache has been cleared.");
+      status(window.QuizCloudSync ? "Submitted and saved to your account." : `Submitted and saved to ${attemptFile}. The browser draft cache has been cleared.`);
       return true;
     } catch {
       status(window.QuizCloudSync ? "Your report is saved to your account, but clearing the practice draft could not be queued. Keep this tab open and check the sync status." : "Your result was saved, but the browser draft cache could not be cleared.", true);
@@ -381,7 +396,7 @@
     }
   }
   function setupStorage() {
-    storageKey = `practice-quiz:${data.id}`;
+    storageKey = `practice-quiz:${sessionId}`;
     signature = JSON.stringify({ questions: data.questions, scoring: data.scoring ?? null });
     try {
       const text = stateStorage().getItem(storageKey);
@@ -392,7 +407,7 @@
       stateStorage().setItem(`${storageKey}:probe`, "1");
       stateStorage().removeItem(`${storageKey}:probe`);
       storageAvailable = true;
-      status(window.QuizCloudSync ? "Account progress is ready. Changes sync automatically." : "Progress is cached in this browser until Submit.");
+      status(window.QuizCloudSync ? "Account progress is ready. Changes sync automatically." : cacheMessage);
     } catch {
       status(window.QuizCloudSync ? "Account progress storage is unavailable. Keep this tab open to retain your answers." : "Browser cache is unavailable. Keep this tab open to retain your answers.", true);
     }
@@ -442,18 +457,18 @@
     review.title = hint;
     byId("review-attempt-wrap").title = hint;
     byId("retry-quiz").disabled = serverBusy || !submittedAt;
-    byId("retry-quiz").textContent = reviewState ? "Back to quiz" : "Attempt again";
+    byId("retry-quiz").textContent = reviewState ? (practiceMode ? "Back to practice" : "Back to quiz") : "Attempt again";
     renderCarouselControls();
   }
 
   function attemptUrl() {
     const url = new URL(window.location.href);
     if (!['http:', 'https:'].includes(url.protocol)) throw new Error("Start the quiz server and open the quiz at http://127.0.0.1:8765.");
-    return new URL("attempt.json", url).href;
+    return new URL(attemptFile, url).href;
   }
   async function readAttemptResponse() {
     if (!window.QuizCloudSync) return fetch(attemptUrl(), { cache: "no-store" });
-    const record = await window.QuizCloudSync.getAttempt(data.id);
+    const record = await window.QuizCloudSync.getAttempt(sessionId);
     return { ok: Boolean(record), status: record ? 200 : 404, json: async () => record };
   }
   function setSavedAttempt(saved) {
@@ -466,7 +481,7 @@
     const check = ++reviewCheck;
     let saved = null;
     try {
-      const cached = window.QuizCloudSync?.getCachedAttempt?.(data.id);
+      const cached = window.QuizCloudSync?.getCachedAttempt?.(sessionId);
       if (cached !== undefined) saved = cached;
       else {
         const response = await readAttemptResponse();
@@ -493,8 +508,8 @@
     if (!saved?.submittedAt) throw new Error("No submitted attempt has been saved yet.");
     if (saved.version !== 1 || saved.quizId !== data.id || saved.quizSignature !== signature) throw new Error("The saved attempt belongs to a different paper or answer key.");
     const restored = validateAnswers(saved.answers, true);
-    const flags = validateReviewFlags(saved.reviewFlags);
-    const excluded = validateExclusions(saved.outOfSyllabus);
+    const flags = validateQuestionIds(saved.reviewFlags, "review flags");
+    const excluded = validateQuestionIds(saved.outOfSyllabus, "out-of-syllabus flags");
     for (const key of ["submittedAt", "updatedAt"]) {
       if (typeof saved[key] !== "string" || !Number.isFinite(Date.parse(saved[key]))) throw new Error("Invalid saved timestamp.");
     }
@@ -563,7 +578,7 @@
     try {
       const attempt = attemptSnapshot();
       if (window.QuizCloudSync) {
-        const saved = await window.QuizCloudSync.submitAttempt(data.id, attempt);
+        const saved = await window.QuizCloudSync.submitAttempt(sessionId, attempt);
         setSavedAttempt(saved);
       } else {
         const response = await fetch(attemptUrl(), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(attempt) });
@@ -575,7 +590,7 @@
       updateProgress();
       clearDraft();
     } catch (error) {
-      status(window.QuizCloudSync ? `Your report is ready, but the account save is not confirmed. ${error.message} Your draft is kept; reconnect and retry.` : `Your report is ready, but attempt.json was not saved. ${error.message} Your draft is kept; restart the server and reload to submit again.`, true);
+      status(window.QuizCloudSync ? `Your report is ready, but the account save is not confirmed. ${error.message} Your draft is kept; reconnect and retry.` : `Your report is ready, but ${attemptFile} was not saved. ${error.message} Your draft is kept; restart the server and reload to submit again.`, true);
     } finally { serverBusy = false; setControls(); }
   }
 
@@ -616,7 +631,10 @@
     byId("test-progress-detail").textContent = validQuestions.length ? completionDetail : "No in-syllabus questions";
     byId("test-progress").hidden = reporting || !data.questions.length;
     byId("progress-panel").hidden = byId("test-progress").hidden && byId("status-message").hidden;
-    const outcomeLabels = { correct: "Correct", incorrect: "Incorrect", unanswered: "Unanswered", awarded: "Marks to all", blocked: "Not evaluated", excluded: "Out of syllabus" };
+    let visibleResults = reporting ? results : [];
+    if (!reporting && checkedQuestions.size) {
+      visibleResults = grade().map(result => checkedQuestions.has(result.question.id) ? result : null);
+    }
     const outcomeIcons = { correct: "✓", incorrect: "×", unanswered: "·", awarded: "+", blocked: "–", excluded: "∅" };
     let attempted = 0, invalidCount = 0;
     data.questions.forEach((question, index) => {
@@ -641,7 +659,9 @@
         exclusionButton.setAttribute("aria-label", `${outOfSyllabus.has(question.id) ? "Include in syllabus" : "Mark out of syllabus"} for ${questionLabel(question)}`);
         exclusionButton.title = "Excluded questions contribute neither earned nor total marks. Toggle again to include.";
       }
-      const outcome = reporting ? results[index]?.outcome : null;
+      const result = visibleResults[index];
+      const outcome = result?.outcome;
+      if (practiceMode && !reporting) showQuestionFeedback(index, result);
       if (markButton) {
         markButton.textContent = flagged ? "Unmark review" : "Mark for review";
         markButton.classList.toggle("marked-review", flagged);
@@ -655,10 +675,10 @@
       button.classList.toggle("needs-check", !reporting && invalid);
       button.classList.toggle("marked-review", marked);
       button.classList.toggle("syllabus-excluded", isExcluded);
-      button.classList.toggle("report-question", reporting);
+      button.classList.toggle("report-question", Boolean(result));
       Object.keys(outcomeLabels).forEach(value => button.classList.toggle(`result-${value}`, outcome === value));
-      button.querySelector(".nav-state-icon").textContent = reporting ? (marked ? "★" : outcomeIcons[outcome] || "·") : invalid ? "!" : marked ? "★" : isExcluded ? "∅" : answered ? "✓" : "·";
-      button.title = `${questionLabel(question)}: ${reporting ? outcomeLabels[outcome] || "Unanswered" : answered ? "Attempted" : "Not attempted"}${!reporting && isExcluded ? ", Out of syllabus" : ""}${!reporting && invalid ? " — check number" : ""}${marked ? ", Marked for review" : ""}${selectedAnswer ? `, Selected: ${selectedOptions.length ? selectedOptions.join(", ") : selectedAnswer}` : ""}`;
+      button.querySelector(".nav-state-icon").textContent = invalid ? "!" : marked ? "★" : result ? outcomeIcons[outcome] : isExcluded ? "∅" : answered ? "✓" : "·";
+      button.title = `${questionLabel(question)}: ${result ? outcomeLabels[outcome] : answered ? "Attempted" : "Not attempted"}${!result && isExcluded ? ", Out of syllabus" : ""}${!reporting && invalid ? " — check number" : ""}${marked ? ", Marked for review" : ""}${selectedAnswer ? `, Selected: ${selectedOptions.length ? selectedOptions.join(", ") : selectedAnswer}` : ""}`;
       button.setAttribute("aria-label", button.title);
     });
     byId("nav-progress").textContent = `${attempted} attempted · ${data.questions.length - attempted} not attempted${excluded.size ? ` · ${excluded.size} out of syllabus` : ""}`;
@@ -674,7 +694,8 @@
     }
     for (const id of ["nav-attempted-legend", "nav-unattempted-legend"]) byId(id).hidden = reporting;
     Object.keys(outcomeLabels).forEach(outcome => {
-      byId(`nav-${outcome}-legend`).hidden = outcome === "excluded" ? !excluded.size : !reporting || (["awarded", "blocked"].includes(outcome) && !results.some(result => result.outcome === outcome));
+      const alwaysShow = reporting && ["correct", "incorrect", "unanswered"].includes(outcome);
+      byId(`nav-${outcome}-legend`).hidden = outcome === "excluded" ? !excluded.size : !alwaysShow && !visibleResults.some(result => result?.outcome === outcome);
     });
     renderCarouselControls();
   }
@@ -800,6 +821,45 @@
     entry.append(input, toggle, panel);
     return entry;
   }
+  function invalidateCheck(id) {
+    if (!practiceMode) return;
+    checkedQuestions.delete(id);
+    for (const question of data.questions) {
+      if (question.requiresCorrect === id) checkedQuestions.delete(question.id);
+    }
+  }
+  function showQuestionFeedback(index, result) {
+    const feedback = byId(`question-feedback-${index}`);
+    let message = "";
+    if (result) {
+      const { outcome, reason, earned } = result;
+      const maximum = marks(result.question).correct;
+      const detail = `${number(earned)} / ${number(maximum)} ${maximum === 1 ? "mark" : "marks"}`;
+      message = reason || `${outcomeLabels[outcome]} · ${detail}`;
+    }
+    if (feedback.textContent !== message) feedback.textContent = message;
+    feedback.className = `question-feedback ${result?.outcome || ""}`;
+  }
+  function submitQuestion(index) {
+    if (!practiceMode || submittedAt || reviewState || serverBusy || currentQuestionIndex !== index) return;
+    const question = data.questions[index];
+    const input = questionTarget(index).querySelector("input");
+    if (input.getAttribute("aria-invalid") === "true") {
+      input.focus();
+      return;
+    }
+    const feedback = byId(`question-feedback-${index}`);
+    if (!Object.hasOwn(answers, question.id) && !question.marksToAll) {
+      feedback.textContent = questionType(question) === "nat" ? "Enter a number first." : "Select an answer first.";
+      input.focus();
+      feedback.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    checkedQuestions.add(question.id);
+    updateProgress();
+    save();
+    byId("question-carousel").scrollIntoView({ block: "nearest" });
+  }
   function renderQuestions() {
     questionAnnotations?.flush();
     const fragment = document.createDocumentFragment();
@@ -846,6 +906,7 @@
           if (serverBusy) return;
           if (input.value.trim()) answers[question.id] = input.value;
           else delete answers[question.id];
+          invalidateCheck(question.id);
           numericError(input, error, input.value);
           updateProgress();
           save();
@@ -867,13 +928,14 @@
           label.append(input, element("span", "option-letter", `${option.id}.`), text);
           input.addEventListener("change", () => {
             if (serverBusy) return;
-              const selected = type === "msq" ? Array.from(options.querySelectorAll("input")).filter((item) => item.checked).map((item) => item.value) : option.id;
+            const selected = type === "msq" ? Array.from(options.querySelectorAll("input")).filter((item) => item.checked).map((item) => item.value) : option.id;
             if (selected.length) answers[question.id] = selected;
             else delete answers[question.id];
+            invalidateCheck(question.id);
             options.querySelectorAll("label").forEach((item) => item.classList.toggle("selected", item.querySelector("input").checked));
             updateProgress();
             save();
-            if (type === "mcq" && index === currentQuestionIndex && index < data.questions.length - 1) moveQuestion(1);
+            if (!practiceMode && type === "mcq" && index === currentQuestionIndex && index < data.questions.length - 1) moveQuestion(1);
           });
           options.append(label);
         });
@@ -885,6 +947,7 @@
       clear.addEventListener("click", () => {
         if (serverBusy) return;
         delete answers[question.id];
+        invalidateCheck(question.id);
         save();
         renderQuestions();
         jumpToQuestion(index);
@@ -908,12 +971,24 @@
         if (serverBusy || submittedAt || reviewState) return;
         if (outOfSyllabus.has(question.id)) outOfSyllabus.delete(question.id);
         else outOfSyllabus.add(question.id);
+        invalidateCheck(question.id);
         updateProgress();
         save();
       });
-      actions.append(clear, mark, exclude);
       response.append(actions);
       content.append(response);
+      if (practiceMode) {
+        const submit = element("button", "button submit-answer", "Submit answer");
+        submit.type = "button";
+        submit.setAttribute("aria-label", `Submit answer for ${questionLabel(question)}`);
+        submit.addEventListener("click", () => submitQuestion(index));
+        actions.append(submit);
+        const feedback = element("p", "question-feedback");
+        feedback.id = `question-feedback-${index}`;
+        feedback.setAttribute("role", "status");
+        content.append(feedback);
+      }
+      actions.append(clear, mark, exclude);
       card.append(content);
       fragment.append(card);
     });
@@ -943,7 +1018,7 @@
     if (moveFocus) setCurrentQuestion(0);
     results = grade();
     const { counts, score, maximum, percentage, awardedMarks } = summarize(results);
-    byId("report-title").textContent = `${data.title} — result`;
+    byId("report-title").textContent = `${sessionTitle} — result`;
     byId("report-source").textContent = data.source || "";
     byId("report-source").hidden = !data.source;
     byId("score-value").textContent = percentageText(percentage);
@@ -958,7 +1033,7 @@
       const card = element("article", `result-card ${outcome === "blocked" ? "unanswered" : outcome}`), heading = element("div", "result-heading");
       card.id = `result-card-${index}`;
       card.tabIndex = -1;
-      const label = { correct: "Correct", incorrect: "Incorrect", unanswered: "Unanswered", awarded: "Marks to all", blocked: "Not evaluated", excluded: "Out of syllabus" }[outcome];
+      const label = outcomeLabels[outcome];
       heading.append(element("h3", "", `Question ${questionLabel(question)}`), element("span", "result-status", outcome === "excluded" ? `${label} · Excluded from scoring` : `${label} · ${number(earned)} / ${number(marks(question).correct)} marks`));
       card.append(heading);
       const stem = element("div", "question-stem");
@@ -998,6 +1073,7 @@
   function clearAttempt(moveFocus = true) {
     if (serverBusy) return false;
     Object.keys(answers).forEach((id) => delete answers[id]);
+    checkedQuestions.clear();
     reviewFlags.clear();
     reportReviewFlags.clear();
     outOfSyllabus.clear();
@@ -1020,11 +1096,11 @@
       currentQuestionIndex = current.currentQuestionIndex ?? 0;
       showAttempt();
       jumpToQuestion(currentQuestionIndex);
-      status("Returned to your current quiz.");
+      status(practiceMode ? "Returned to timed practice." : "Returned to your current quiz.");
       return true;
     }
     clearAttempt();
-    if (storageAvailable) status(window.QuizCloudSync ? "New attempt started. Progress syncs to your account." : "New attempt started. Progress is cached until Submit.");
+    if (storageAvailable) status(window.QuizCloudSync ? "New attempt started. Progress syncs to your account." : practiceMode ? cacheMessage : "New attempt started. Progress is cached until Submit.");
     return true;
   }
   function downloadText(contents, filename, type) {
@@ -1038,7 +1114,7 @@
   }
   function downloadReport() {
     const { counts, score, maximum, percentage, awardedMarks } = summarize(results);
-    const lines = [data.title, data.source || "", `Submitted: ${new Date(submittedAt).toLocaleString()}`, `Percentage: ${percentageText(percentage)}`, `Score: ${number(score)} / ${number(maximum)} marks`, `Correct: ${counts.correct} | Incorrect: ${counts.incorrect} | Unanswered: ${counts.unanswered} | Marks to all: ${counts.awarded} (${number(awardedMarks)} marks)${counts.blocked ? ` | Not evaluated: ${counts.blocked}` : ""}${counts.excluded ? ` | Out of syllabus: ${counts.excluded}` : ""}`, ""];
+    const lines = [sessionTitle, data.source || "", `Submitted: ${new Date(submittedAt).toLocaleString()}`, `Percentage: ${percentageText(percentage)}`, `Score: ${number(score)} / ${number(maximum)} marks`, `Correct: ${counts.correct} | Incorrect: ${counts.incorrect} | Unanswered: ${counts.unanswered} | Marks to all: ${counts.awarded} (${number(awardedMarks)} marks)${counts.blocked ? ` | Not evaluated: ${counts.blocked}` : ""}${counts.excluded ? ` | Out of syllabus: ${counts.excluded}` : ""}`, ""];
     results.forEach(({ question, outcome, selected, earned, reason }) => {
       lines.push(`Question ${questionLabel(question)}: ${outcome === "excluded" ? "OUT OF SYLLABUS (excluded from scoring)" : `${outcome.toUpperCase()} (${number(earned)} / ${number(marks(question).correct)} marks)`}`, question.text);
       imagesOf(question).forEach((part) => lines.push(`Original question image: ${part.src}${part.page ? ` (PDF page ${part.page})` : ""}`));
@@ -1048,23 +1124,24 @@
       if (question.explanation) lines.push(`Explanation: ${question.explanation}`);
       lines.push("");
     });
-    downloadText(lines.join("\r\n"), `${data.id.replace(/[^a-z0-9_-]/gi, "-")}-report.txt`, "text/plain");
+    downloadText(lines.join("\r\n"), `${sessionId.replace(/[^a-z0-9_-]/gi, "-")}-report.txt`, "text/plain");
   }
 
   try {
     validate();
-    document.title = data.title;
-    byId("quiz-title").textContent = data.title;
+    document.title = sessionTitle;
+    byId("quiz-title").textContent = sessionTitle;
     for (const [id, value] of [["quiz-source", data.source], ["quiz-instructions", data.instructions]]) { byId(id).textContent = value || ""; byId(id).hidden = !value; }
     if (!data.questions.length) { byId("empty-state").hidden = false; byId("review-attempt").hidden = true; byId("review-attempt-wrap").hidden = true; return; }
     byId("quiz-meta").hidden = false;
     byId("paper-details").hidden = false;
+    if (practiceMode) byId("quiz-form").querySelector('button[type="submit"]').textContent = "Finish practice";
     setupStorage();
     setupTimer();
     setupCurrentQuestion();
     setupKeyboardShortcuts();
     setupRoughWork();
-    questionAnnotations = window.QuestionAnnotation?.create({ quizId: data.id, questions: data.questions }) || null;
+    questionAnnotations = window.QuestionAnnotation?.create({ quizId: sessionId, questions: data.questions }) || null;
     byId("quiz-form").addEventListener("submit", submitAttempt);
     byId("questions").addEventListener("keydown", (event) => {
       if (event.key !== "Enter" || !event.target.matches?.("input")) return;
@@ -1088,15 +1165,20 @@
     window.addEventListener("pageshow", (event) => { if (event.persisted) { renderTimer(); checkLastAttempt(); } });
     window.addEventListener("quiz-cloud-record", event => {
       const record = event.detail;
-      if (record?.key === `practice-quiz:${data.id}:attempt`) { checkLastAttempt(); return; }
+      if (record?.key === `${storageKey}:attempt`) { checkLastAttempt(); return; }
       if (record?.key !== storageKey || serverBusy || submittedAt || reviewState) return;
       const focus = document.activeElement, focusId = focus?.id, start = focus?.selectionStart, end = focus?.selectionEnd;
       try {
         if (record.value === null) {
           Object.keys(answers).forEach(id => delete answers[id]);
-          reviewFlags.clear(); outOfSyllabus.clear(); currentQuestionIndex = 0; updatedAt = "";
+          checkedQuestions.clear(); reviewFlags.clear(); outOfSyllabus.clear(); currentQuestionIndex = 0; updatedAt = "";
           resetTimer(false);
-        } else restoreDraft(JSON.parse(record.value));
+        } else {
+          restoreDraft(JSON.parse(record.value));
+          if (timerInterval !== null) clearInterval(timerInterval);
+          timerInterval = timerEndsAt === null ? null : setInterval(renderTimer, 250);
+          renderTimer();
+        }
         showAttempt();
         const restored = focusId && byId(focusId);
         restored?.focus({ preventScroll: true });

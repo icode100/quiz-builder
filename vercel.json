@@ -8,7 +8,7 @@
   "functions": {
     "api/*.js": {
       "includeFiles": "{cloud/server/**,_template/rough-work-engine.js}",
-      "excludeFiles": "{gate-cse-*/assets/**,**/*.pdf,**/attempt.json,tmp/**,tests/**}",
+      "excludeFiles": "{gate-cse-*/assets/**,**/*.pdf,**/attempt.json,**/practice-attempt.json,tmp/**,tests/**}",
       "maxDuration": 30
     }
   },
