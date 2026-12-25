@@ -8,6 +8,7 @@ const { randomUUID } = require('node:crypto');
 const PORT = 8765;
 const MARKER = 'gate-cse-quiz-server-v1';
 const MAX_BODY = 2 * 1024 * 1024;
+const ATTEMPT_FILES = ['attempt.json', 'practice-attempt.json'];
 const CALCULATOR_FILES = new Set(['index.html', 'engine.js', 'calculator.js', 'calculator.css', 'launcher.js', 'launcher.css']);
 const calculatorAssets = '<link rel="stylesheet" href="/_calculator/launcher.css">\n<script src="/_calculator/launcher.js" defer></script>\n';
 const withCalculator = html => /<\/head\s*>/i.test(html) ? html.replace(/<\/head\s*>/i, calculatorAssets + '$&') : html + '\n' + calculatorAssets;
@@ -97,9 +98,9 @@ function createServer({ root = __dirname, port = PORT } = {}) {
     const source = await fsp.readFile(path.join(folder, 'quiz-data.js'), 'utf8');
     return JSON.parse(vm.runInNewContext(source + '\n;JSON.stringify(window.QUIZ_DATA);', { window: {} }, { timeout: 100, contextCodeGeneration: { strings: false, wasm: false } }));
   }
-  async function lastAttempt(folder) {
+  async function lastAttempt(folder, filename) {
     try {
-      const file = path.join(folder, 'attempt.json'), stat = await fsp.lstat(file);
+      const file = path.join(folder, filename), stat = await fsp.lstat(file);
       if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAX_BODY) return { attempted: false };
       const attempt = JSON.parse(await fsp.readFile(file, 'utf8'));
       const attempted = object(attempt) && object(attempt.answers) && Object.values(attempt.answers).some(answer => answer !== null);
@@ -109,17 +110,40 @@ function createServer({ root = __dirname, port = PORT } = {}) {
       } catch { return { attempted: true }; }
     } catch { return { attempted: false }; }
   }
+  function scoreMarkup({ attempted, result }, label) {
+    let text = `${label} unavailable`;
+    if (result) text = result.percentage === null ? `${label} — Percentage unavailable` : `${label}: ${formatMarks(result.percentage)}%`;
+    const bar = result && result.percentage !== null
+      ? ` value="${Math.max(0, Math.min(100, result.percentage))}" max="100" aria-label="${text}; ${formatMarks(result.score)} out of ${formatMarks(result.maximum)} marks"`
+      : ' hidden';
+    const marks = result ? `<span class="paper-score-marks">${formatMarks(result.score)} / ${formatMarks(result.maximum)} marks</span>` : '';
+    return `<span class="paper-score"${attempted ? '' : ' hidden'}><span class="paper-score-value">${text}</span><progress class="paper-score-bar"${bar}></progress>${marks}</span>`;
+  }
   async function landing() {
     const links = [];
     for (const { name, folder } of await quizDirectories()) {
       try {
         const html = await fsp.readFile(path.join(folder, 'index.html'), 'utf8');
         const title = html.match(/<title>([^<]+)<\/title>/i)?.[1] || name;
-        const { attempted, result } = await lastAttempt(folder);
-        const scoreLabel = result ? result.percentage === null ? 'Percentage unavailable' : `Last score: ${formatMarks(result.percentage)}%` : 'Last score unavailable';
-        const score = `<span class="paper-score"${attempted ? '' : ' hidden'}><span class="paper-score-value">${scoreLabel}</span><progress class="paper-score-bar"${result && result.percentage !== null ? ` value="${Math.max(0, Math.min(100, result.percentage))}" max="100" aria-label="Last score: ${formatMarks(result.percentage)}%; ${formatMarks(result.score)} out of ${formatMarks(result.maximum)} marks"` : ' hidden'}></progress>${result ? `<span class="paper-score-marks">${formatMarks(result.score)} / ${formatMarks(result.maximum)} marks</span>` : ''}</span>`;
+        const [quiz, practice] = await Promise.all(ATTEMPT_FILES.map(filename => lastAttempt(folder, filename)));
+        const url = `/${encodeURIComponent(name)}/`;
+        const heading = escapeHtml(title);
         const year = Number((title.match(/(?:^|\D)((?:19|20)\d{2})(?!\d)/) || name.match(/(?:^|\D)((?:19|20)\d{2})(?!\d)/))?.[1] || 0);
-        links.push({ name, title, year, html: `<li data-attempted="${attempted}"><a class="question-card paper-card" href="/${encodeURIComponent(name)}/"><div class="paper-details"><span class="eyebrow">Question paper</span><h2>${escapeHtml(title)}</h2><span class="paper-status ${attempted ? 'attempted' : 'unattempted'}">${attempted ? 'Attempted before' : 'Not attempted'}</span></div>${score}<span class="paper-open">Open quiz <span aria-hidden="true">&rarr;</span></span></a></li>` });
+        links.push({ name, title, year, html: `<li class="question-card paper-card" data-attempted="${quiz.attempted}">
+          <div class="paper-details">
+            <h2>${heading}</h2>
+            <span class="paper-status ${quiz.attempted ? 'attempted' : 'unattempted'}">Quiz · ${quiz.attempted ? 'Attempted before' : 'Not attempted'}</span>
+          </div>
+          <div class="paper-scores">
+            ${scoreMarkup(quiz, 'Last score')}
+            ${practice.attempted ? scoreMarkup(practice, 'Practice') : ''}
+          </div>
+          <div class="paper-actions">
+            <a class="paper-open" href="${url}" aria-label="Open quiz for ${heading}">Open quiz <span aria-hidden="true">&rarr;</span></a>
+            <a class="paper-open paper-review" ${quiz.attempted ? `href="${url}?view=review"` : 'role="link" aria-disabled="true" title="This paper has not been attempted before."'}>Review last attempt</a>
+            <a class="paper-open paper-practice" href="${url}?mode=practice" aria-label="Timed practice for ${heading}">Timed practice <span aria-hidden="true">&rarr;</span></a>
+          </div>
+        </li>` });
       } catch { /* Ignore folders that are not quizzes. */ }
     }
     links.sort((a, b) => b.year - a.year || a.title.localeCompare(b.title, 'en', { numeric: true, sensitivity: 'base', ignorePunctuation: true }) || a.name.localeCompare(b.name, 'en', { numeric: true }));
@@ -141,7 +165,7 @@ function createServer({ root = __dirname, port = PORT } = {}) {
         <button id="theme-toggle" class="toggle-switch theme-toggle" role="switch" aria-checked="false" aria-label="Theme" type="button"><span class="switch-label">Theme</span><span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span></button>
       </div>
       <h1>GATE CSE quizzes</h1>
-      <p class="subtitle">Choose a paper and practise at your own pace.</p>
+      <p class="subtitle">Take a full quiz or use timed practice to check one answer at a time.</p>
     </header>
     <div class="home-tools">
       <label class="toggle-switch home-filter"><input id="unsolved-only" type="checkbox" role="switch"><span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span><span class="switch-label">Unsolved only</span></label>
@@ -151,7 +175,7 @@ function createServer({ root = __dirname, port = PORT } = {}) {
     <p id="paper-count" class="home-count" role="status" aria-live="polite">${links.length} paper${links.length === 1 ? '' : 's'} available</p>
     <ul id="home-papers" class="home-papers" aria-label="Available question papers">${links.map(paper => paper.html).join('')}</ul>
     <p id="no-papers" class="empty-state"${links.length ? ' hidden' : ''}>${links.length ? 'No unsolved papers left. Turn off the filter to see all papers.' : 'No papers are ready yet. Add a quiz folder to get started.'}</p>
-    <p class="home-note subtitle">Your unfinished answers stay in this browser. Submit saves your latest result for review.</p>
+    <p class="home-note subtitle">Each mode keeps its own draft in this browser and saves your latest report when you finish.</p>
   </main>
 </body>
 </html>`;
@@ -191,11 +215,13 @@ function createServer({ root = __dirname, port = PORT } = {}) {
         try {
           const targets = [];
           for (const { folder } of await quizDirectories()) {
-            const target = path.join(folder, 'attempt.json');
-            let stat;
-            try { stat = await fsp.lstat(target); } catch (error) { if (error.code === 'ENOENT') continue; throw error; }
-            if (!stat.isFile() || stat.isSymbolicLink()) return reply(res, 403, 'Attempt files must be regular files. No attempts were reset.');
-            targets.push(target);
+            for (const filename of ATTEMPT_FILES) {
+              const target = path.join(folder, filename);
+              let stat;
+              try { stat = await fsp.lstat(target); } catch (error) { if (error.code === 'ENOENT') continue; throw error; }
+              if (!stat.isFile() || stat.isSymbolicLink()) return reply(res, 403, 'Attempt files must be regular files. No attempts were reset.');
+              targets.push(target);
+            }
           }
           let reset = 0;
           for (const target of targets) {
@@ -208,7 +234,7 @@ function createServer({ root = __dirname, port = PORT } = {}) {
       const folder = await quizFolder(name);
       const relative = parts.join('/') || 'index.html';
       if (req.method === 'POST') {
-        if (name === '_template' || relative !== 'attempt.json') return reply(res, 405, 'Only submitted attempts can be saved.');
+        if (name === '_template' || !ATTEMPT_FILES.includes(relative)) return reply(res, 405, 'Only submitted attempts can be saved.');
         if ((req.headers.origin && req.headers.origin !== origin) || (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin' && req.headers['sec-fetch-site'] !== 'none')) return reply(res, 403, 'Use the local quiz page to submit.');
         const attempt = await jsonBody(req);
         if (!object(attempt) || attempt.version !== 1 || typeof attempt.quizId !== 'string' || !attempt.quizId.trim() || attempt.quizId.length > 200 || !object(attempt.answers) || !object(attempt.summary) || !Array.isArray(attempt.results) || typeof attempt.submittedAt !== 'string' || !Number.isFinite(Date.parse(attempt.submittedAt)) || typeof attempt.updatedAt !== 'string' || !Number.isFinite(Date.parse(attempt.updatedAt))) return reply(res, 400, 'A completed quiz attempt is required.');
@@ -220,7 +246,7 @@ function createServer({ root = __dirname, port = PORT } = {}) {
         if (resetting) return reply(res, 409, 'A reset is in progress. Try submitting again.');
         saving++;
         try {
-          const target = path.join(folder, 'attempt.json');
+          const target = path.join(folder, relative);
           try { if ((await fsp.lstat(target)).isSymbolicLink()) return reply(res, 403, 'Attempt file must be a regular file.'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
           const temporary = path.join(folder, `.attempt-${randomUUID()}.tmp`);
           try { await fsp.writeFile(temporary, JSON.stringify(attempt, null, 2) + '\n', { flag: 'wx' }); await fsp.rename(temporary, target); }

@@ -2,6 +2,10 @@
 
 Local GATE CSE practice quizzes with black and light themes, blue accents, and original PDF question images.
 
+Use **Review last attempt** on Home to open a saved quiz report without changing your draft. Choose **Timed practice** on any [Home](http://127.0.0.1:8765/) card. Choose a timer preset and press **Start**. **Submit answer** gives feedback under the current question and on the map while the timer runs. Change your answer to try again, or use **Next** to move on. **Finish practice** grades the entire paper using your latest responses and saves the report for **Review last attempt**. [Try 2025 Set 1](http://127.0.0.1:8765/gate-cse-2025-set-1/?mode=practice)
+
+Quiz and timed practice have separate browser drafts, timers, rough work, annotations and saved reports. The browser remembers which answers you checked. The local server saves finished practice reports in `practice-attempt.json` and quiz reports in `attempt.json`. Home shows both scores. The badge and **Unsolved only** track full quizzes. **Reset saved attempts** covers both modes.
+
 [GATE CSE 2017 Set 2, session 2](http://127.0.0.1:8765/gate-cse-2017-set-2/) contains 65 questions (45 MCQ, 20 NAT), 100 marks, and 65 original 240 DPI crops. The supplied paper and key stay unchanged in Downloads. Run `node tests/quiz-2017-set-2.test.cjs` for its independent key, scoring, asset and persistence checks.
 
 [GATE CSE 2024 Set 2, session 6](http://127.0.0.1:8765/gate-cse-2024-set-2/) contains 65 questions (32 MCQ, 18 MSQ, 15 NAT), 100 marks, and original 240 DPI question crops. Supplied originals remain outside the quiz folder. Run `node tests/quiz-2024-set-2.test.cjs` for its key, crop, grading and persistence checks.
@@ -36,7 +40,7 @@ bash start-quiz.command
 
 Add `--with-browser` to open the quiz list automatically: `bash start-quiz.command --with-browser`. With the existing Mac shell alias, use `quiz-start` for no browser or `quiz-start --with-browser` to open it. The existing `--no-browser` flag is also accepted. Open the list manually at [http://127.0.0.1:8765/](http://127.0.0.1:8765/).
 
-Use `bash stop-quiz.command` (or the Mac `quiz-stop` alias) to stop the recorded server. Copy your existing quiz `attempt.json` files into matching folders on the Mac to retain reports and attempted markers, since Git excludes them. Unfinished browser drafts do not transfer automatically between computers.
+Use `bash stop-quiz.command` (or the Mac `quiz-stop` alias) to stop the recorded server. Copy your existing `attempt.json` and `practice-attempt.json` files into matching folders on the Mac to retain reports and attempted markers, since Git excludes them. Unfinished browser drafts do not transfer automatically between computers.
 
 For PowerShell terminal commands, create your profile if missing and open it:
 
@@ -56,7 +60,7 @@ function quiz-stop  { powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'C
 
 Unfinished answers, review flags, syllabus exclusions, timer state, and the last viewed practice question cache automatically in your browser and restore after reopening. Always use the same browser/profile and `http://127.0.0.1:8765`; opening HTML files directly uses a different, unreliable storage origin. Clearing browser data or ending a private session can erase drafts.
 
-Practice shows one question at a time, using the paper's original numbers. Choosing an MCQ option saves it and advances; use **Next** or Enter from an answer input for multiple-select and numerical answers. Enter keeps invalid numerical input on its question and never submits. **Previous**, **Next**, and **Skip question** keep your existing responses, review marks, and syllabus exclusions. Use **←/→** to move between practice questions and **A–D** to select an MCQ option or toggle an MSQ option. **M** toggles Mark for review and **O** toggles Out of syllabus on any question type. Text fields, selectors, notebook and calculator keep their own keys; numerical questions keep normal input validation, with M/O available to toggle flags while typing a numerical response. Keyboard navigation stops at the first/last question and never submits. The first and last questions do not wrap, and reaching the end never submits automatically. You can also select any question from the existing map. **Clear response**, **Mark for review**, and **Out of syllabus** remain beside each question; Submit remains available.
+Both modes show one question at a time using the paper's original numbers. In regular quiz mode, choosing an MCQ option saves it and advances automatically. In either mode, use **Next** or Enter from an answer input for multiple-select and numerical answers. Enter keeps invalid numerical input on its question and never submits. **Previous**, **Next**, and **Skip question** keep your existing responses, review marks, and syllabus exclusions. Use **←/→** to move between practice questions and **A–D** to select an MCQ option or toggle an MSQ option. **M** toggles Mark for review and **O** toggles Out of syllabus on any question type. Text fields, selectors, notebook and calculator keep their own keys; numerical questions keep normal input validation, with M/O available to toggle flags while typing a numerical response. Keyboard navigation stops at the first/last question and never submits. The first and last questions do not wrap, and reaching the end never submits automatically. You can also select any question from the existing map. **Clear response**, **Mark for review**, and **Out of syllabus** remain beside each question; Submit remains available.
 
 Numerical questions have a small **123** button beside the answer box. It opens a pen-friendly number pad with digits, decimal point, ±, backspace and C (clear); Done closes it. Wide screens place it in the map sidebar so the question stays visible. Small screens, Rough work and Screen annotation use a compact popover beside the answer, without reducing the question width. The custom pad suppresses the native phone keyboard while open. You can still type normally when it is closed. Pad edits use the same answer validation and autosave, including unfinished minus signs; they never advance or submit. The open/closed choice follows numerical questions for this page visit only.
 
@@ -74,7 +78,7 @@ Laptop practice uses a compact layout with readable question-width images, evenl
 
 Each quiz has a countdown with six presets: **180, 150, 120, 90, 60, or 30 minutes** (default 180). Choose a duration, then use **Start**, **Pause**, or **Reset**. Choosing another preset or Reset leaves the timer paused at that duration. It restores with your browser draft, counting elapsed time while closed if it was running. At zero it stops and displays a message; you can keep answering.
 
-Clicking **Submit** resets the timer, including when numerical input is invalid or saving fails. Clear answers preserves it. Reviewing a saved report hides the timer while a running timer keeps counting; Back to quiz shows the remaining time. Timer state never enters saved submissions, and the timer is hidden in reports and print.
+Clicking **Submit and check answers** or **Finish practice** resets the timer, including when numerical input is invalid or saving fails. Clear answers preserves it. Reviewing a saved report hides the timer while a running timer keeps counting; Back to quiz shows the remaining time. Timer state never enters saved submissions, and the timer is hidden in reports and print.
 
 **Mark for review** beside **Clear response** toggles a solid blue marker in the practice map. Flags restore with your browser draft and do not affect scoring. Clear response keeps its flag; Clear answers and fresh Attempt again clear flags. Submit keeps a flag snapshot in the report and saves it in `attempt.json`. A successful save clears the draft and practice flags; invalid input or a failed save keeps them. Saved Review uses the submitted flags, and Back to quiz restores your prior draft/view and flags. Older submissions without saved flags remain readable but cannot show past review marks.
 
@@ -155,7 +159,7 @@ The [2014 Set 2 quiz](http://127.0.0.1:8765/gate-cse-2014-set-2/) matches the su
 
 The [2014 Set 3 quiz](http://127.0.0.1:8765/gate-cse-2014-set-3/) matches the supplied Session 9 key: 65 questions, 100 marks, 47 MCQs and 18 numerical questions in GA 1–10 / CS 1–55 order. Its 65 original 240 DPI crops preserve all content and watermarks; the supplied PDFs remain unchanged in Downloads. CS-43 accepts 1.50–1.60 inclusive; other numerical answers are exact. Original one-third MCQ penalties apply. Independent checks: `node tests/quiz-2014-set-3.test.cjs`.
 
-Git excludes personal `attempt.json` files and temporary renders in `tmp/`; they remain available locally.
+Git excludes personal `attempt.json` and `practice-attempt.json` files and temporary renders in `tmp/`; they remain available locally.
 
 Timer and shared-interface checks: `node tests/quiz-timer.test.cjs` and `node tests/quiz-runtime.test.cjs`; tests use simulated storage or temporary folders.
 

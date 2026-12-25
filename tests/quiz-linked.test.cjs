@@ -11,7 +11,7 @@ const { createServer } = require('../server.cjs');
 // submissions and server files in this test are simulated or disposable.
 class Element {
   constructor(tag = 'div') {
-    Object.assign(this, { tag, children: [], attrs: {}, className: '', textContent: '', hidden: false });
+    Object.assign(this, { tag, children: [], attrs: {}, dataset: {}, className: '', textContent: '', hidden: false });
     this.classList = { toggle: (name, on) => {
       const names = this.className.split(' ').filter(Boolean).filter(value => value !== name);
       if (on) names.push(name);
@@ -88,7 +88,7 @@ async function run() {
         if (firstState !== 'blank') h.answers[first.id] = firstState === 'correct' ? first.correctAnswer : 'B';
         if (secondState !== 'blank') h.answers[second.id] = secondState === 'correct' ? second.correctAnswer : 'B';
         h.renderQuestions();
-        assert.match(textOf(h.document.getElementById(`question-card-${secondIndex}`)), /Evaluated only if question CS (57|59) is correct\. No negative marking/);
+        assert.match(textOf(h.document.getElementById(`question-card-${secondIndex}`)), /Evaluated only if question CS (57|59) is correct, unless that question is marked out of syllabus\. No negative marking/);
         const result = h.grade(), summary = h.summarize(result);
         const blocked = firstState !== 'correct' && secondState !== 'blank';
         const expected = (firstState === 'correct' ? 2 : firstState === 'wrong' ? -2 / 3 : 0) + (firstState === 'correct' && secondState === 'correct' ? 2 : 0);

@@ -71,6 +71,9 @@ async function run() {
     function checkStatus(html, name, attempted) {
       const card = (html.match(/<li\b[\s\S]*?<\/li>/g) || []).find(item => item.includes(`href="/${name}/"`));
       assert.ok(card, `Home page includes ${name}`);
+      assert.ok(card.includes(`href="/${name}/?mode=practice"`), `Direct timed practice link for ${name}`);
+      assert.ok(card.includes('>Review last attempt</a>'));
+      assert.equal(card.includes(`href="/${name}/?view=review"`), attempted);
       assert.match(card, new RegExp(`data-attempted="${attempted}"`));
       assert.match(card, new RegExp(attempted ? 'Attempted before' : 'Not attempted'));
       assert.match(card, new RegExp(`class="paper-status ${attempted ? 'attempted' : 'unattempted'}"`));
@@ -130,7 +133,7 @@ async function run() {
       return snapshot;
     }
     function orderedNames(html) {
-      return [...html.matchAll(/<a\b[^>]*class="question-card paper-card"[^>]*href="\/([^"/]+)\/"/g)]
+      return [...html.matchAll(/<a\b[^>]*class="paper-open"[^>]*href="\/([^"/]+)\/"/g)]
         .map(match => decodeURIComponent(match[1]));
     }
     try {
@@ -149,6 +152,7 @@ async function run() {
       await fixture(newestName, undefined, 'GATE CSE 2026');
       const afterAddition = await attemptSnapshot();
       const updatedOrder = orderedNames((await request('/')).body);
+      checkStatus((await request('/')).body, newestName, false);
       assert.equal(updatedOrder[0], newestName, 'A newly discovered latest-year quiz becomes the first card without restarting');
       assert.deepEqual(updatedOrder.filter(name => orderingNames.includes(name)), [newestName, ...expected]);
       assert.deepEqual(orderedNames((await request('/')).body), updatedOrder, 'The updated order remains stable');
@@ -159,6 +163,11 @@ async function run() {
     assert.match((await request('/gate-test/')).body, /<h1>Quiz/);
     assert.equal((await request('/gate-test/quiz-data.js')).status, 200);
     assert.equal((await request('/gate-test/attempt.json')).status, 404);
+    const practiceUrl = '/gate-test/practice-attempt.json';
+    assert.equal((await request(practiceUrl)).status, 404);
+    const practicePage = await request('/gate-test/?mode=practice');
+    assert.equal(practicePage.status, 200);
+    assert.match(practicePage.body, /\/_calculator\/launcher\.js/);
     assert.equal((await post(attempt)).status, 200);
     assert.deepEqual(JSON.parse((await request('/gate-test/attempt.json')).body), attempt);
     let card = checkStatus((await request('/')).body, 'gate-test', true);
@@ -263,6 +272,18 @@ async function run() {
     await fs.writeFile(path.join(quiz, 'quiz-data.js'), keySource);
     const replacement = { ...attempt, answers: { 'GA-1': 'D' } };
     assert.equal((await post(replacement)).status, 200);
+    const practice = { ...attempt, answers: { 'GA-1': 'D', 'CS-1': '12' }, reviewFlags: ['CS-1'], outOfSyllabus: [] };
+    assert.equal((await post(practice, practiceUrl)).status, 200);
+    assert.equal((await post(practice, '/_template/practice-attempt.json')).status, 405);
+    assert.equal((await post(practice, practiceUrl, { Origin: 'https://foreign.example' })).status, 403);
+    assert.equal((await post({ ...practice, reviewFlags: ['missing'] }, practiceUrl)).status, 400);
+    assert.deepEqual(JSON.parse((await request(practiceUrl)).body), practice);
+    const both = checkStatus((await request('/')).body, 'gate-test', true);
+    assert.match(both, /Last score: 50%/);
+    assert.match(both, /Practice: 75%/);
+    assert.doesNotMatch(both, /999/);
+    assert.equal((await post(practice, '/gate-missing/practice-attempt.json')).status, 200);
+    assert.match(checkStatus((await request('/')).body, 'gate-missing', false), /Practice: 75%/);
     assert.deepEqual(JSON.parse(await fs.readFile(path.join(quiz, 'attempt.json'), 'utf8')), replacement);
     for (const invalid of ['{', [], { ...attempt, submittedAt: null }, { ...attempt, version: 0 }, { ...attempt, answers: [] }, { ...attempt, summary: null }, { ...attempt, results: {} }]) assert.equal((await post(invalid)).status, 400);
     assert.equal((await post(attempt, '/gate-test/quiz-data.js')).status, 405);
@@ -288,7 +309,9 @@ async function run() {
     assert.equal(await fs.readFile(path.join(malformedQuiz, 'attempt.json'), 'utf8'), '{broken JSON');
     const cleared = await reset();
     assert.equal(cleared.status, 200);
-    assert.equal(JSON.parse(cleared.body).reset, 7);
+    assert.equal(JSON.parse(cleared.body).reset, 9);
+    assert.equal((await request(practiceUrl)).status, 404);
+    assert.equal((await request('/gate-missing/practice-attempt.json')).status, 404);
     for (const name of ['gate-test', 'gate-malformed', ...statusFixtures.map(([name]) => name)]) {
       await assert.rejects(fs.access(path.join(root, name, 'attempt.json')), { code: 'ENOENT' });
       checkStatus((await request('/')).body, name, false);
@@ -307,6 +330,10 @@ async function run() {
     assert.deepEqual(JSON.parse(await fs.readFile(path.join(quiz, 'attempt.json'), 'utf8')), replacement);
     assert.ok((await fs.lstat(path.join(directoryQuiz, 'attempt.json'))).isDirectory());
     await fs.rmdir(path.join(directoryQuiz, 'attempt.json'));
+    await fs.mkdir(path.join(directoryQuiz, 'practice-attempt.json'));
+    assert.equal((await reset()).status, 403);
+    assert.deepEqual(JSON.parse(await fs.readFile(path.join(quiz, 'attempt.json'), 'utf8')), replacement);
+    await fs.rmdir(path.join(directoryQuiz, 'practice-attempt.json'));
     try {
       await fs.symlink(path.join(root, 'secret.txt'), path.join(quiz, 'outside.txt'));
       assert.equal((await request('/gate-test/outside.txt')).status, 403);

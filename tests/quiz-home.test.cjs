@@ -15,10 +15,11 @@ class Element {
       toggle: (name, on) => { this.classList.remove(name); if (on) this.className = [this.className, name].filter(Boolean).join(' '); }
     };
   }
-  querySelector(selector) { return selector === '.paper-status' ? this.badge || null : selector === '.paper-score' ? this.score || null : null; }
-  querySelectorAll(selector) { return selector === 'li' ? this.children : []; }
+  querySelector(selector) { return selector === '.paper-review' ? this.review : selector === '.paper-status' ? this.badge || null : selector === '.paper-score' ? this.score || null : null; }
+  querySelectorAll(selector) { return selector === '.paper-score' ? [this.score, this.practiceScore] : []; }
   addEventListener(name, callback) { (this.events[name] ||= []).push(callback); }
   async fire(name) { for (const callback of this.events[name] || []) await callback({ target: this, preventDefault() {} }); }
+  removeAttribute(name) { delete this[name]; }
   setAttribute(name, value) { this[name] = String(value); }
 }
 
@@ -29,6 +30,8 @@ function harness(states = ['true', 'false', 'false'], options = {}) {
     card.badge = new Element(); card.badge.textContent = state === 'true' ? 'Attempted before' : 'Not attempted';
     card.badge.className = state === 'true' ? 'paper-status attempted' : 'paper-status unattempted';
     card.score = new Element(); card.score.hidden = state !== 'true'; card.score.textContent = 'Last score: 42% 42 / 100 marks';
+    card.practiceScore = new Element();
+    card.review = new Element(); if (state === 'true') card.review.href = '/paper/?view=review';
     return card;
   });
   ids['home-papers'].children = cards;
@@ -99,6 +102,7 @@ async function run() {
   const pending = reset.ids['reset-attempts'].fire('click');
   assert.equal(reset.ids['reset-attempts'].disabled, true);
   assert.equal(reset.confirmations.length, 1);
+  assert.match(reset.confirmations[0], /quiz and timed practice/i);
   assert.equal(reset.requests.length, 1);
   assert.equal(reset.requests[0].url, '/reset-attempts');
   assert.equal(reset.requests[0].method, 'POST');
@@ -109,10 +113,11 @@ async function run() {
   await pending;
   for (const card of reset.cards) {
     assert.equal(card.dataset.attempted, 'false'); assert.equal(card.hidden, false);
-    assert.equal(card.badge.textContent, 'Not attempted');
+    assert.equal(card.badge.textContent, 'Quiz · Not attempted');
     assert.ok(!card.badge.className.split(' ').includes('attempted'));
     assert.ok(card.badge.className.split(' ').includes('unattempted'));
     assert.equal(card.score.hidden, true);
+    assert.equal(card.practiceScore.hidden, true);
   }
   assert.equal(reset.ids['unsolved-only'].checked, true);
   assert.ok(reset.ids['no-papers'].hidden);
