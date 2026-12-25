@@ -37,7 +37,11 @@ const {build, readCatalog, publicFirebaseConfig, assetPaths} = require('../cloud
     const home = await fs.readFile(path.join(root, '.cloud-dist/index.html'), 'utf8');
     assert.ok(home.indexOf('GATE 2025 Set 2') < home.indexOf('GATE 2025 Set 10'));
     assert.match(home, /data-cloud-page="home"/);
-    for (const { folder } of catalog) assert.ok(home.includes(`class="paper-open paper-practice" href="/${folder}/?mode=practice"`));
+    for (const { folder } of catalog) {
+      const actions = home.split(`href="/${folder}/"`)[1].split('</li>')[0];
+      assert.match(actions, /Open quiz[\s\S]*Review last attempt[\s\S]*Timed practice/);
+      assert.ok(actions.includes(`class="paper-open paper-practice" href="/${folder}/?mode=practice"`));
+    }
     assert.match(home, /data-quiz-id="paper-2024"/);
     assert.match(home, /<a class="paper-open" href="\/paper-2024\/">Open quiz/);
     assert.equal((home.match(/<a class="paper-open paper-review" role="link" aria-disabled="true" title="[^"]+">Review last attempt<\/a>/g) || []).length, 3);

@@ -105,8 +105,8 @@ function renderHome(quizzes) {
   <div class="paper-scores">${score('')}${score(' practice-score')}</div>
   <div class="paper-actions">
     <a class="paper-open" href="/${encodeURIComponent(quiz.folder)}/">Open quiz <span aria-hidden="true">&rarr;</span></a>
-    <a class="paper-open paper-practice" href="/${encodeURIComponent(quiz.folder)}/?mode=practice" aria-label="Timed practice for ${escape(quiz.title)}">Timed practice <span aria-hidden="true">&rarr;</span></a>
     <a class="paper-open paper-review" role="link" aria-disabled="true" title="This paper has not been attempted before.">Review last attempt</a>
+    <a class="paper-open paper-practice" href="/${encodeURIComponent(quiz.folder)}/?mode=practice" aria-label="Timed practice for ${escape(quiz.title)}">Timed practice <span aria-hidden="true">&rarr;</span></a>
   </div>
 </li>`).join('\n');
   return injectCloud(`<!doctype html>
