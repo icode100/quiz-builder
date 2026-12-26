@@ -1,4 +1,5 @@
 import { auth } from './auth.js';
+import { createPaperLoader, enablePaperLinks, loadHome, mountPaper } from './paper.mjs';
 import { createAccountCache } from './cache.js';
 import { createCloudSync } from './sync.js';
 import { shouldHydrateOnPage, startupKeysForPage } from './hydration.mjs';
@@ -15,14 +16,7 @@ const jsonRequest = createAccountRequester({
   getUser: () => auth.getUser(), getToken: force => auth.getToken(force),
   accountChanged: () => { gate(true); sync?.close(); location.reload(); }
 });
-function loadRuntime() {
-  return new Promise((resolve, reject) => {
-    const script = document.createElement('script');
-    script.src = document.body.dataset.cloudPage === 'home' ? '/_template/home.js' : 'quiz.js';
-    script.onload = resolve; script.onerror = () => reject(new Error('The quiz could not load. Refresh to retry.'));
-    document.body.append(script);
-  });
-}
+const loadPaper = createPaperLoader();
 function conflictPanel() {
   let host = document.getElementById('cloud-conflicts');
   if (!host) {
@@ -96,16 +90,29 @@ async function connect(user) {
     const scope = { page, quizId: practice ? quizId + ':practice' : quizId };
     const quizIds = Array.from(document.querySelectorAll('#home-papers > [data-quiz-id]'), card => card.dataset.quizId)
       .flatMap(id => [id, id + ':practice']);
+    const paper = page === 'quiz' ? loadPaper(document.body.dataset) : null;
     sync = await openAccountStorage({ uid: user.uid, request, cache: accountCache, createSync: createCloudSync,
       getToken: force => auth.getToken(force),
+      homeDrafts: quizIds.map(id => `practice-quiz:${id}`),
       startupKeys: startupKeysForPage({ ...scope, quizIds }),
       shouldHydrate: key => shouldHydrateOnPage(key, scope),
       notify: status => { emit('quiz-cloud-status', status); if (status.state === 'conflict') conflictPanel(); },
       remote: record => emit('quiz-cloud-record', record) });
-    if (auth.getUser()?.uid !== user.uid) { sync.close(); return; }
+    const payload = await paper;
+    const isCurrent = () => activeUid === user.uid && auth.getUser()?.uid === user.uid;
+    if (!isCurrent()) { sync.close(); return; }
     window.QuizCloudSync = sync;
     emit('quiz-cloud-record', { key: 'practice-quiz:theme', value: sync.storage.getItem('practice-quiz:theme') });
-    gate(false); await loadRuntime(); initialized = true;
+    if (payload) {
+      gate(false);
+      mountPaper(sync, payload);
+    } else {
+      await loadHome();
+      if (!isCurrent()) { sync.close(); return; }
+      enablePaperLinks({ sync, isCurrent, load: loadPaper });
+      gate(false);
+    }
+    initialized = true;
     sync.startBackgroundRefresh?.().catch(() => {});
     if (connectionError) { window.QuizAccountUI?.clearMessageIfMatches(connectionError); connectionError = null; }
     document.getElementById('cloud-connect-retry')?.remove();

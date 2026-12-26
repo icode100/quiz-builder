@@ -4,6 +4,20 @@ const assert = require('node:assert/strict');
   const { shouldHydrateOnPage, startupKeysForPage } = await import('../cloud/client/hydration.mjs');
   const { createAccountRequester, getAccountToken } = await import('../cloud/client/request.mjs');
   const { openAccountStorage } = await import('../cloud/client/startup.mjs');
+  const { createPaperLoader } = await import('../cloud/client/paper.mjs');
+  let downloads = 0;
+  const loadPaper = createPaperLoader(async src => {
+    downloads++;
+    return { ok: true, json: async () => ({ data: {id: src, questions: []} }) };
+  });
+  const card = {paperSrc: 'paper-one', quizId: 'paper-one'};
+  const preview = loadPaper(card);
+  assert.equal(loadPaper(card), preview, 'Hover and click share the same paper download');
+  await preview;
+  assert.equal(downloads, 1);
+  await assert.rejects(loadPaper({ ...card, quizId: 'other' }), /paper has changed/);
+  await loadPaper(card);
+  assert.equal(downloads, 3, 'Bad paper data is retried and cannot be reused for another test');
   const paper = 'practice-quiz:paper-one';
   const imported = ['practice-quiz:theme', paper, `${paper}:attempt`, 'practice-quiz:paper-two', 'practice-quiz:paper-two:attempt',
     ...Array.from({ length: 500 }, (_, index) => `${paper}:rough:Q${index}`),

@@ -1,5 +1,6 @@
 (() => {
   "use strict";
+  const accountSync = window.QuizCloudSync && !window.QuizCloudSync.browserOnly;
   const stateStorage = () => window.QuizCloudSync?.storage || localStorage;
 
   const byId = (id) => document.getElementById(id);
@@ -376,22 +377,22 @@
       const draft = { signature, answers, reviewFlags: [...reviewFlags], outOfSyllabus: [...outOfSyllabus], currentQuestionId: data.questions[currentQuestionIndex]?.id, timer: timerSnapshot(), updatedAt };
       if (practiceMode) draft.checkedQuestions = [...checkedQuestions];
       stateStorage().setItem(storageKey, JSON.stringify(draft));
-      if (!storageAvailable) status(window.QuizCloudSync ? "Account progress is ready. Changes sync automatically." : cacheMessage);
+      if (!storageAvailable) status(accountSync ? "Account progress is ready. Changes sync automatically." : cacheMessage);
       storageAvailable = true;
       return true;
     } catch {
       storageAvailable = false;
-      status(window.QuizCloudSync ? "Could not queue your progress for account sync. Keep this tab open to retain your answers." : "Could not cache your progress. Keep this tab open to retain your answers.", true);
+      status(accountSync ? "Could not queue your progress for account sync. Keep this tab open to retain your answers." : "Could not cache your progress. Keep this tab open to retain your answers.", true);
       return false;
     }
   }
   function clearDraft() {
     try {
       stateStorage().removeItem(storageKey);
-      status(window.QuizCloudSync ? "Submitted and saved to your account." : `Submitted and saved to ${attemptFile}. The browser draft cache has been cleared.`);
+      status(window.QuizCloudSync?.browserOnly ? "Practice report saved in this browser." : accountSync ? "Submitted and saved to your account." : `Submitted and saved to ${attemptFile}. The browser draft cache has been cleared.`);
       return true;
     } catch {
-      status(window.QuizCloudSync ? "Your report is saved to your account, but clearing the practice draft could not be queued. Keep this tab open and check the sync status." : "Your result was saved, but the browser draft cache could not be cleared.", true);
+      status(accountSync ? "Your report is saved to your account, but clearing the practice draft could not be queued. Keep this tab open and check the sync status." : "Your result was saved, but the browser draft cache could not be cleared.", true);
       return false;
     }
   }
@@ -407,9 +408,9 @@
       stateStorage().setItem(`${storageKey}:probe`, "1");
       stateStorage().removeItem(`${storageKey}:probe`);
       storageAvailable = true;
-      status(window.QuizCloudSync ? "Account progress is ready. Changes sync automatically." : cacheMessage);
+      status(accountSync ? "Account progress is ready. Changes sync automatically." : cacheMessage);
     } catch {
-      status(window.QuizCloudSync ? "Account progress storage is unavailable. Keep this tab open to retain your answers." : "Browser cache is unavailable. Keep this tab open to retain your answers.", true);
+      status(accountSync ? "Account progress storage is unavailable. Keep this tab open to retain your answers." : "Browser cache is unavailable. Keep this tab open to retain your answers.", true);
     }
   }
   function grade() {
@@ -590,18 +591,19 @@
       updateProgress();
       clearDraft();
     } catch (error) {
-      status(window.QuizCloudSync ? `Your report is ready, but the account save is not confirmed. ${error.message} Your draft is kept; reconnect and retry.` : `Your report is ready, but ${attemptFile} was not saved. ${error.message} Your draft is kept; restart the server and reload to submit again.`, true);
+      status(window.QuizCloudSync?.browserOnly ? "Could not save this report in the browser. Your draft is kept." : accountSync ? `Your report is ready, but the account save is not confirmed. ${error.message} Your draft is kept; reconnect and retry.` : `Your report is ready, but ${attemptFile} was not saved. ${error.message} Your draft is kept; restart the server and reload to submit again.`, true);
     } finally { serverBusy = false; setControls(); }
   }
 
   function addImages(parent, item, alt, annotate = false) {
     imagesOf(item).forEach((part, index) => {
       const figure = element("figure", "source-figure"), link = element("a", "image-link"), image = element("img", "question-image");
-      link.href = part.src;
+      const src = window.QuizCloudSync?.images?.[part.src] || part.src;
+      link.href = src;
       link.target = "_blank";
       link.rel = "noopener";
       link.setAttribute("aria-label", `Open original image for ${alt}`);
-      image.src = part.src;
+      image.src = src;
       image.alt = part.alt || alt;
       image.loading = "lazy";
       if (annotate) {
@@ -1100,7 +1102,7 @@
       return true;
     }
     clearAttempt();
-    if (storageAvailable) status(window.QuizCloudSync ? "New attempt started. Progress syncs to your account." : practiceMode ? cacheMessage : "New attempt started. Progress is cached until Submit.");
+    if (storageAvailable) status(accountSync ? "New attempt started. Progress syncs to your account." : practiceMode ? cacheMessage : "New attempt started. Progress is cached until Submit.");
     return true;
   }
   function downloadText(contents, filename, type) {
@@ -1188,7 +1190,7 @@
     });
     showAttempt();
     const pageUrl = new URL(window.location.href);
-    if (window.QuizCloudSync && pageUrl.searchParams.get("view") === "review") {
+    if (pageUrl.searchParams.get("view") === "review") {
       pageUrl.searchParams.delete("view");
       window.history?.replaceState(window.history.state, "", pageUrl.href);
       reviewLastAttempt();

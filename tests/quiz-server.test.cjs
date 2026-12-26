@@ -72,6 +72,8 @@ async function run() {
       const card = (html.match(/<li\b[\s\S]*?<\/li>/g) || []).find(item => item.includes(`href="/${name}/"`));
       assert.ok(card, `Home page includes ${name}`);
       assert.ok(card.includes(`href="/${name}/?mode=practice"`), `Direct timed practice link for ${name}`);
+      assert.ok(card.includes('>Review last attempt</a>'));
+      assert.equal(card.includes(`href="/${name}/?view=review"`), attempted);
       assert.match(card, new RegExp(`data-attempted="${attempted}"`));
       assert.match(card, new RegExp(attempted ? 'Attempted before' : 'Not attempted'));
       assert.match(card, new RegExp(`class="paper-status ${attempted ? 'attempted' : 'unattempted'}"`));

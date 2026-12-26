@@ -34,7 +34,7 @@
   window.addEventListener("pageshow", event => { if (event.persisted) window.location.reload(); });
   reset.disabled = cards.length === 0;
   reset.addEventListener("click", async () => {
-    if (reset.disabled || !window.confirm(window.QuizCloudSync ? "Reset saved quiz and practice submissions for every paper? Your unfinished progress and drawings will stay." : "Reset all saved attempts? This removes quiz and practice submissions for every paper. Your unfinished browser drafts will stay.")) return;
+    if (reset.disabled || !window.confirm(window.QuizCloudSync ? "Reset saved quiz and practice submissions for every paper? Your unfinished progress and drawings will stay." : "Reset all saved attempts? This removes quiz and timed practice submissions for every paper. Your unfinished browser drafts will stay.")) return;
     reset.disabled = true;
     try {
       if (window.QuizCloudSync) await window.QuizCloudSync.resetAttempts();
@@ -50,7 +50,7 @@
         card.dataset.attempted = "false";
         setReviewLink(card, false);
         const badge = card.querySelector(".paper-status");
-        badge.textContent = "Not attempted";
+        badge.textContent = window.QuizCloudSync ? "Not attempted" : "Quiz · Not attempted";
         badge.classList.remove("attempted");
         badge.classList.toggle("unattempted", true);
       });
@@ -76,7 +76,7 @@
         }
       }
       catch { return; }
-      if (cardChecks.get(score) !== check) return;
+      if (list.isConnected === false || cardChecks.get(score) !== check) return;
       const attempted = Boolean(saved?.answers && typeof saved.answers === "object" && !Array.isArray(saved.answers) && Object.values(saved.answers).some(value => value !== null));
       if (!practice) {
         card.dataset.attempted = String(attempted);
@@ -103,6 +103,7 @@
       refreshCard(card, true, existing.has(`practice-quiz:${card.dataset.quizId}:practice:attempt`));
     });
     window.addEventListener("quiz-cloud-record", event => {
+      if (list.isConnected === false) return;
       const key = event.detail?.key;
       if (!key?.endsWith(":attempt")) return;
       const practice = key.endsWith(":practice:attempt");

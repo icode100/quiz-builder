@@ -35,10 +35,10 @@ function harness(states = ['true', 'false', 'false'], options = {}) {
     for (const score of [card.score,card.practiceScore]) {
       score.scoreValue = new Element(); score.scoreBar = new Element(); score.scoreMarks = new Element();
     }
-    if (options.cloud) {
-      card.open = new Element(); card.open.setAttribute('href', `/paper-${index + 1}/`);
-      card.review = new Element(); card.review.setAttribute('aria-disabled', 'true');
-    }
+    card.open = new Element(); card.open.setAttribute('href', `/paper-${index + 1}/`);
+    card.review = new Element();
+    if (!options.cloud && state === 'true') card.review.setAttribute('href', `/paper-${index + 1}/?view=review`);
+    else card.review.setAttribute('aria-disabled', 'true');
     return card;
   });
   ids['home-papers'].children = cards;
@@ -110,6 +110,7 @@ async function run() {
   const pending = reset.ids['reset-attempts'].fire('click');
   assert.equal(reset.ids['reset-attempts'].disabled, true);
   assert.equal(reset.confirmations.length, 1);
+  assert.match(reset.confirmations[0], /quiz and timed practice/i);
   assert.equal(reset.requests.length, 1);
   assert.equal(reset.requests[0].url, '/reset-attempts');
   assert.equal(reset.requests[0].method, 'POST');
@@ -120,7 +121,10 @@ async function run() {
   await pending;
   for (const card of reset.cards) {
     assert.equal(card.dataset.attempted, 'false'); assert.equal(card.hidden, false);
-    assert.equal(card.badge.textContent, 'Not attempted');
+    assert.equal(card.badge.textContent, 'Quiz · Not attempted');
+    assert.equal(card.review.getAttribute('href'), null);
+    assert.equal(card.review.getAttribute('aria-disabled'), 'true');
+    assert.equal(card.practiceScore.hidden, true);
     assert.ok(!card.badge.className.split(' ').includes('attempted'));
     assert.ok(card.badge.className.split(' ').includes('unattempted'));
     assert.equal(card.score.hidden, true);

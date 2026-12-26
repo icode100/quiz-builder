@@ -48,12 +48,30 @@ const {build, readCatalog, publicFirebaseConfig, assetPaths} = require('../cloud
     assert.doesNotMatch(home, /user attempt|private original/);
     const html = await fs.readFile(path.join(root, '.cloud-dist/paper-2024/index.html'), 'utf8');
     assert.doesNotMatch(html, /<script src="quiz\.js"/);
-    assert.match(html, /<script src="quiz-data\.js" defer>/);
-    assert.match(html, /<script src="\/_cloud\/app\.js" defer>/);
+    assert.doesNotMatch(html, /src="(?:quiz-data|rough-work|question-annotation)\.js"/);
+    assert.match(home, /<template id="paper-shell">/);
+    const publicFile = async url => {
+      assert.match(url, /^\/_static\/[0-9a-f]{20}-[\w.-]+$/);
+      const file = await fs.readFile(path.join(root, '.cloud-dist', url));
+      const hash = require('node:crypto').createHash('sha256').update(file).digest('hex').slice(0, 20);
+      assert.equal(url.split('/').pop().slice(0, 20), hash);
+      return file.toString();
+    };
+    for (const name of ['app.js', 'paper.js', 'launcher.js', 'theme.js', 'account.css']) {
+      const url = [...html.matchAll(/(?:src|href)="([^"]+)"/g)].map(m => m[1]).find(url => url.endsWith('-' + name));
+      assert.ok(url && home.includes(url), `Home and every quiz reuse ${name}`);
+      await publicFile(url);
+    }
+    const src = html.match(/data-paper-src="([^"]+)"/)[1];
+    assert.ok(home.includes(src) && html.includes(`as="fetch" crossorigin href="${src}"`));
+    const payload = JSON.parse(await publicFile(src));
+    assert.deepEqual(payload.data, catalog[2].data);
+    assert.match(payload.images['assets/question.png'], /^\/paper-2024\/assets\/question\.png\?v=[0-9a-f]{20}$/);
+    assert.ok(home.includes(payload.images['assets/question.png']) && html.includes(payload.images['assets/question.png']));
     assert.match(html, /data-cloud-page="quiz"/);
     assert.match(html, /id="cloud-account"/);
     assert.match(html, /data-cloud-protected/);
-    assert.equal((html.match(/_calculator\/launcher.js/g) || []).length, 1);
+    assert.equal((html.match(/-launcher\.js/g) || []).length, 1);
     assert.equal(await fs.readFile(path.join(root, '.cloud-dist/paper-2024/assets/question.png'), 'utf8'), 'original PNG bytes');
     for (const relative of ['paper-2024/attempt.json', 'paper-2024/source.pdf', 'paper-2024/assets/unreferenced.png', 'paper-2024/assets/source-crops/old.png', '.env', 'cloud/client/entry.js']) await assert.rejects(fs.stat(path.join(root, '.cloud-dist', relative)), {code:'ENOENT'});
     const config = await fs.readFile(path.join(root, '.cloud-dist/_cloud/config.js'), 'utf8');
@@ -65,6 +83,9 @@ const {build, readCatalog, publicFirebaseConfig, assetPaths} = require('../cloud
     assert.throws(()=>publicFirebaseConfig({FIREBASE_AUTH_DOMAIN:'https://production-example.vercel.app'}),/hostname/);
     assert.throws(()=>publicFirebaseConfig({FIREBASE_AUTH_DOMAIN:'production-example.vercel.app/__/auth'}),/hostname/);
     const deployment=JSON.parse(await fs.readFile(path.join(__dirname,'../vercel.json'),'utf8'));
+    const immutable = deployment.headers.filter(route => route.headers.some(header => header.value.includes('immutable')));
+    assert.deepEqual(immutable.map(route => route.source), ['/_static/:path*', '/:paper/assets/:path*']);
+    assert.equal(immutable[1].has[0].key, 'v');
     const helper=deployment.rewrites.find(route=>route.source==='/__/auth/:path*');
     assert.deepEqual(helper,{source:'/__/auth/:path*',destination:'https://gate-cse-practice.firebaseapp.com/__/auth/:path*'},'Firebase auth helpers are reverse-proxied through the app domain');
     assert.equal(Boolean(deployment.redirects?.some(route=>route.source.startsWith('/__/auth'))),false,'Auth helper forwarding must not be a browser redirect');
@@ -77,10 +98,20 @@ const {build, readCatalog, publicFirebaseConfig, assetPaths} = require('../cloud
     for (const [folder, source] of original) assert.equal(await fs.readFile(path.join(root, folder, 'quiz-data.js'), 'utf8'), source, 'Building never changes source question data');
     const manifest = JSON.parse(await fs.readFile(path.join(root, '.cloud-dist/_cloud/build-manifest.json'), 'utf8'));
     assert.equal(manifest.questionAssets, 3);
+    const branch = 'codex/faster-paper-loading';
+    for (const [target, ref, entry] of [['preview', branch, 'preview.js'], ['production', branch, 'entry.js'], ['preview', 'another-branch', 'entry.js']]) {
+      await build({root, environment: { ...environment, VERCEL_ENV: target, VERCEL_GIT_COMMIT_REF: ref },
+        bundleClient: async options => {
+          assert.equal(path.basename(options.entryPoints[0]), entry);
+          await fs.writeFile(options.outfile, '/* test entry */');
+        }});
+      const builtConfig = await fs.readFile(path.join(root,'.cloud-dist/_cloud/config.js'), 'utf8');
+      assert.equal(builtConfig.includes('public-key'), entry === 'entry.js');
+    }
     // A symlink must never smuggle a private file into a public image path.
     await fs.unlink(path.join(root, 'paper-2024/assets/question.png'));
     await fs.symlink('../attempt.json', path.join(root, 'paper-2024/assets/question.png'));
-    await assert.rejects(build({root, bundleClient:async () => {}}), /Symlink/);
+    await assert.rejects(build({root, bundleClient:async options => fs.writeFile(options.outfile, "/* built client */")}), /Symlink/);
     console.log('Cloud build checks passed: allowlisted assets, private-file exclusion, source preservation, auth boot order, public-config filtering, catalog order/signatures and symlink refusal.');
   } finally {await fs.rm(root, {recursive:true, force:true});}
 })().catch(error => {console.error(error); process.exitCode = 1;});

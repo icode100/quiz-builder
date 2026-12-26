@@ -21,7 +21,7 @@ function sameValue(key, left, right) {
   try {const a = identity(left), b = identity(right); return a !== null && a === b;} catch {return false;}
 }
 
-export function createCloudSync({ uid, request, cache, notify = () => {}, remote = () => {}, delay = 400, shouldHydrate = () => true, startupKeys, cacheLimits = {} }) {
+export function createCloudSync({ uid, request, cache, notify = () => {}, remote = () => {}, delay = 400, shouldHydrate = () => true, startupKeys, homeDrafts = [], cacheLimits = {} }) {
   if (!uid) throw new Error('Sign in before opening account storage.');
   if (startupKeys !== undefined && (!Array.isArray(startupKeys) || startupKeys.some(key => !validKey(key)))) throw new Error('Invalid account startup keys.');
   const requiredKeys = startupKeys === undefined ? null : new Set(startupKeys);
@@ -194,6 +194,12 @@ export function createCloudSync({ uid, request, cache, notify = () => {}, remote
         if (!revisions.has(key)) revisions.set(key, pending.get(key)?.baseRevision ?? 0);
         knownKeys.add(key);
       }
+      // A complete Home manifest can prove a paper has no draft without
+      // downloading draft contents. Never infer absence from a partial page.
+      if (completeScan && !closed) for (const key of homeDrafts) {
+        if (seen.has(key) || pending.has(key) || revisions.has(key) || values.has(key)) continue;
+        merge({ key, revision: 0, deleted: true, value: null });
+      }
       if (completeScan) scopeChecked = true;
       refreshError = null;
       await persistPending(); status();
@@ -317,6 +323,16 @@ export function createCloudSync({ uid, request, cache, notify = () => {}, remote
     } else throw new Error('Choose this device or the cloud version.');
     await persistPending(); await flush(); status();
   }
+  async function preparePaper(id) {
+    const key = PREFIX + id;
+    if (closed || !homeDrafts.includes(key)) throw new Error('This paper is no longer available.');
+    const cached = knownKeys.has(key);
+    // Register the selected draft for future polls, including edits from
+    // another device. Only an unknown draft must block rendering.
+    const check = ensureKeys([key]);
+    if (!cached) return check;
+    check.catch(error => { if (!closed) { refreshError = error; status(); } });
+  }
   async function prepareToLeave() {
     while (pending.size) {
       const savingSequence = sequence;
@@ -336,7 +352,7 @@ export function createCloudSync({ uid, request, cache, notify = () => {}, remote
     get length() { return values.size; }
   };
   const api = {
-    storage, ready, flush, refresh, startBackgroundRefresh, persistPending, prepareToLeave, resolveConflict, ensureKeys,
+    storage, ready, flush, refresh, startBackgroundRefresh, persistPending, prepareToLeave, preparePaper, resolveConflict, ensureKeys,
     hasUncachedChanges: () => Boolean(pending.size && cacheError),
     isHydrated: key => hydrated.has(key),
     entries: () => [...values], conflicts: () => [...conflicts],

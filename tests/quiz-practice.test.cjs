@@ -33,6 +33,12 @@ async function run() {
   await quiz.ids['retry-quiz'].click();
   await editResponse(quiz, 'd', '-');
   const quizDraft = storage.get(draftKey(quiz));
+  const direct = await load('_template', { data, storage, server, url: url + '?view=review' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(direct.ids.report.hidden, false);
+  assert.equal(direct.ids['retry-quiz'].textContent, 'Back to quiz');
+  await direct.ids['retry-quiz'].click();
+  assert.equal(storage.get(draftKey(quiz)), quizDraft);
   const key = draftKey(quiz) + ':practice';
   const readDraft = () => JSON.parse(storage.get(key));
   const h = await openPractice();

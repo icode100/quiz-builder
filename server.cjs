@@ -140,6 +140,7 @@ function createServer({ root = __dirname, port = PORT } = {}) {
           </div>
           <div class="paper-actions">
             <a class="paper-open" href="${url}" aria-label="Open quiz for ${heading}">Open quiz <span aria-hidden="true">&rarr;</span></a>
+            <a class="paper-open paper-review" ${quiz.attempted ? `href="${url}?view=review"` : 'role="link" aria-disabled="true" title="This paper has not been attempted before."'}>Review last attempt</a>
             <a class="paper-open paper-practice" href="${url}?mode=practice" aria-label="Timed practice for ${heading}">Timed practice <span aria-hidden="true">&rarr;</span></a>
           </div>
         </li>` });

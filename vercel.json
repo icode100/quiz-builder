@@ -31,6 +31,19 @@
       ]
     },
     {
+      "source": "/_static/:path*",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
+      ]
+    },
+    {
+      "source": "/:paper/assets/:path*",
+      "has": [{ "type": "query", "key": "v", "value": "[a-f0-9]{20}" }],
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
+      ]
+    },
+    {
       "source": "/_cloud/config.js",
       "headers": [
         {
