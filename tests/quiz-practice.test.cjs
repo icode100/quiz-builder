@@ -150,6 +150,31 @@ async function run() {
   await check(offline, 0);
   assert.match(feedback(offline, 0), /^Correct/);
   assert.match(offline.ids['status-message'].textContent, /Could not cache/);
+  const account = new Map([[draftKey(quiz), quizDraft]]);
+  const scope = data.id + ':practice';
+  const cloud = { storage: {
+    getItem: name => account.get(name) ?? null,
+    setItem: (name, value) => account.set(name, value),
+    removeItem: name => account.delete(name)
+  }, async getAttempt(id) { assert.equal(id, scope); return account.get(key + ':attempt') || null; },
+  async submitAttempt(id, attempt) {
+    assert.equal(id, scope);
+    assert.equal(attempt.quizId, data.id);
+    account.set(key + ':attempt', attempt);
+    return attempt;
+  } };
+  const hosted = () => openPractice({ window: { QuizCloudSync: cloud }, storageUnavailable: true });
+  const first = await hosted();
+  await editResponse(first, 'a', 'A');
+  await check(first, 0);
+  assert.deepEqual(JSON.parse(account.get(key)).checkedQuestions, ['a']);
+  const resumed = await hosted();
+  assert.match(feedback(resumed, 0), /^Correct/);
+  await resumed.ids['quiz-form'].fire('submit');
+  assert.equal(account.has(key), false);
+  assert.equal(account.get(key + ':attempt').answers.a, 'A');
+  assert.equal(account.get(draftKey(quiz)), quizDraft);
+  assert.equal((await hosted()).ids['review-attempt'].disabled, false);
   console.log('Timed practice passed for individual checks, retries, navigation, timer, drafts, reports and mode isolation.');
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });
