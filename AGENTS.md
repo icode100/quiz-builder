@@ -2,6 +2,8 @@
 
 Read this file and inspect `_template` before building or repairing a quiz. It is the authoritative workspace context for a new chat. Keep instructions here in `AGENTS.md`, without creating a competing `agent.md`.
 
+Keep [issues.md](issues.md) tracked. Add one concise problem-and-fix bullet for each functional or performance fix. Mark preview changes until released.
+
 ## Cloud application
 
 The current production app uses Firebase Authentication, Firestore and Vercel, as explicitly requested by the user. This replaces the old local-only/no-build requirements for the hosted mode. Keep the existing loopback Node app available for local practice and migration; its original file/attempt behavior remains intact when `window.QuizCloudSync` is absent.
