@@ -76,7 +76,7 @@
         }
       }
       catch { return; }
-      if (cardChecks.get(score) !== check) return;
+      if (list.isConnected === false || cardChecks.get(score) !== check) return;
       const attempted = Boolean(saved?.answers && typeof saved.answers === "object" && !Array.isArray(saved.answers) && Object.values(saved.answers).some(value => value !== null));
       if (!practice) {
         card.dataset.attempted = String(attempted);
@@ -103,6 +103,7 @@
       refreshCard(card, true, existing.has(`practice-quiz:${card.dataset.quizId}:practice:attempt`));
     });
     window.addEventListener("quiz-cloud-record", event => {
+      if (list.isConnected === false) return;
       const key = event.detail?.key;
       if (!key?.endsWith(":attempt")) return;
       const practice = key.endsWith(":practice:attempt");

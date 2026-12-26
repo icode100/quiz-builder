@@ -49,6 +49,34 @@ function fakeIndexedDB() {
   const devices=[];
   const device=(uid,server,cache=memoryCache(),options={})=>{const events=[], changes=[];const api=createCloudSync({uid,request:(...args)=>server.request(uid,...args),cache,delay:60_000,notify:event=>events.push(clone(event)),remote:event=>changes.push(clone(event)),...options});devices.push(api);return {api,events,changes,cache};};
   try {
+    // Opening a paper from Home reuses its session. The first full scan can
+    // establish absence, but an unknown existing draft must arrive before play.
+    const navServer = new Server(), practice = DRAFT + ':practice';
+    navServer.commit('nav', practice, 'saved practice');
+    const draftRead = deferred(), checkEmpty = deferred();
+    const nav = device('nav', navServer, memoryCache(), {
+      startupKeys: ['practice-quiz:theme', ATTEMPT, practice + ':attempt'],
+      homeDrafts: [DRAFT, practice], shouldHydrate: key => key.endsWith(':attempt'),
+      request: async (address, options) => {
+        const key = new URL(address, 'https://quiz.example').searchParams.get('key');
+        if (key === practice) await draftRead.promise;
+        if (key === DRAFT) await checkEmpty.promise;
+        return navServer.request('nav', address, options);
+      }
+    });
+    await nav.api.ready();
+    await assert.rejects(nav.api.preparePaper('unrelated'), /available/);
+    let opened = false;
+    const waiting = nav.api.preparePaper('paper:practice').then(() => { opened = true; });
+    await tick();
+    assert.equal(opened, false, 'Unknown practice draft cannot be replaced by blank inputs');
+    const empty = nav.api.preparePaper('paper');
+    assert.equal(await Promise.race([empty.then(() => true), tick().then(() => false)]), true, 'Confirmed empty quiz opens without waiting for a server request');
+    checkEmpty.resolve(); draftRead.resolve(); await waiting;
+    assert.equal(nav.api.storage.getItem(practice), 'saved practice');
+    assert.equal(nav.api.storage.getItem(DRAFT), null);
+    navServer.commit('nav', practice, 'other device'); await nav.api.refresh();
+    assert.equal(nav.api.storage.getItem(practice), 'other device', 'The opened draft stays watched after the Home transition');
     // Native IndexedDB wrapper commits writes and keeps account keys separate.
     const indexed=fakeIndexedDB(), cache=createAccountCache(indexed);
     await cache.write('alice',{uid:'alice',pending:[['raw',' - ']]});await cache.write('bob',{uid:'bob',pending:[]});
